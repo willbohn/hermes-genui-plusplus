@@ -465,9 +465,9 @@ def test_table_totals_in_chat_and_downloads(client: tuple[TestClient, ModuleType
         chat = writer.blocks_as_text([block])
         rows = [line.split(" | ")[-1].strip(" |") for line in download.splitlines()[2:-1]]
         expected_rows = [money(x, column["unit"]) for x in cells]
-        if case["name"] == "gaps-and-zero":
-            # Row 17's text is a note, never a third readable amount.
-            expected_rows[16] += " · 100"
+        if "notes" in case:
+            expected_rows = [f"{value} · {note}" if note else value
+                             for value, note in zip(expected_rows, case["notes"], strict=True)]
         assert rows == expected_rows, download
         assert column["label"] in download.splitlines()[0]
         if case["name"] == "filtered":

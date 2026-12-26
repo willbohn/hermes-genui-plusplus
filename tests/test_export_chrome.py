@@ -1451,6 +1451,41 @@ class TestBoardFiles:
             if case == "numeric-notes":
                 assert "Withheld" in report and "2 unreadable" in report
 
+    @pytest.mark.parametrize("field", ["scalar", "value", "number"])
+    def test_filtered_gap_keeps_its_qualification(self, field: str) -> None:
+        note = "x" * 510 + " FINAL QUALIFICATION"
+        records = [[f"record-{i:02}", str(i)] for i in range(1, 30)]
+        table = {"type": "table", "filterable": True,
+                 "columns": [{"id": "id", "label": "ID"}, {"id": "n", "label": "Spend", "kind": "number"}],
+                 "rows": [{"id": key, "n": int(value)} for key, value in records] + [
+                     {"id": "record-30", "n": note if field == "scalar" else {field: note}}],
+                 "aggregates": [{"column": "n", "op": "sum"}]}
+        board = {"blocks": [table]}
+        assert tf is not None
+        assert not importlib.import_module("hermes_genui.core.check").check_blocks(board["blocks"])
+        data = {**board, "__md__": {"1": tf.blocks_as_text(board["blocks"], limit=None)}}
+        with chrome_export_page(data, bundle(), door_off=False, chart_required=False,
+                                minimum_exports=1) as (cdp, downloads):
+            assert "Subtotal: 435" in cdp.js("document.querySelector('tfoot').textContent")
+            cdp.js("document.querySelector('input[type=search]').focus(), true")
+            cdp.call("Input.insertText", text="record-01")
+            wait_js(cdp, "document.querySelectorAll('tbody tr').length === 1")
+            click_corner(cdp, 0)
+            raw = wait_file_diag(cdp, downloads, "table.csv").decode("utf-8-sig")
+            self.open_menu(cdp)
+            real_click(cdp, MENU_ITEM_2)
+            assert json.loads(wait_file_diag(cdp, downloads, "board-7f3a09bc.json")) == board
+            self.open_menu(cdp)
+            real_click(cdp, MENU_ITEM_1)
+            report = wait_file_diag(cdp, downloads, "board-7f3a09bc.md").decode()
+            assert (raw.count(note), report.count(note)) == (1, 1)
+            assert list(csv.reader(io.StringIO(raw))) == [
+                ["ID", "Spend", "Spend note"], *[[key, value, ""] for key, value in records],
+                ["record-30", "unreadable", note]]
+            assert report.splitlines()[2:] == [
+                *[f"| {key} | {value} |" for key, value in records], f"| record-30 | unreadable · {note} |",
+                "_Spend · Subtotal: 435 (All rows; 29 of 30, 1 omitted (1 unreadable))_"]
+
     def test_mixed_rows_in_the_three_downloads(self) -> None:
         cases = json.loads((REPO / "tests/fixtures/table.corpus.json").read_text(encoding="utf-8"))
         board = {"blocks": [next(c["block"] for c in cases if c["name"] == "mixed")]}

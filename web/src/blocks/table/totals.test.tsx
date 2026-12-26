@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import corpus from "../../../../tests/fixtures/table.corpus.json";
 import { readBlocks, readBlocksNoted } from "../../core/readBlocks";
+import { csvCell } from "../../lib/csv";
 import { jsonFile, tableCsvBlob } from "../../lib/export";
 import { pinLocale } from "../../lib/locale.testing";
 import { StructuredTable } from "./StructuredTable";
@@ -14,7 +15,7 @@ function money(n: number | string, unit: string) {
   return typeof n === "string" ? n : `${n < 0 ? "-" : ""}${unit}${Math.abs(n).toLocaleString("en-US")}`;
 }
 
-for (const { name, block, cells, all, filters = [] } of corpus) {
+for (const { name, block, cells, notes, all, filters = [] } of corpus) {
   const { label, unit = "" } = block.columns.at(-1)!;
   const target = block.aggregates[0].column;
   it(`${name}: keeps rows, labels and units in the drawing and downloads`, async () => {
@@ -37,9 +38,9 @@ for (const { name, block, cells, all, filters = [] } of corpus) {
     expect(lines[0].split(",")[amount]).toBe(`${label} (${unit})`);
     expect(lines.slice(1).map(line => line.split(",")[amount])).toEqual(
       cells.map(n => typeof n === "number" && n < 0 ? `'${n}` : String(n)));
-    if (name === "gaps-and-zero") {
-      expect(lines[0]).toBe("Paid ($),Paid note");
-      expect(lines.slice(1).map(line => line.split(",")[1])).toEqual(cells.map((_, i) => i === 16 ? "100" : ""));
+    if (notes) {
+      expect(lines[0]).toBe(`${label} (${unit}),${label} note`);
+      expect(lines.slice(1)).toEqual(cells.map((cell, i) => `${cell},${csvCell(notes[i])}`));
     } else {
       expect(lines.every(line => line.split(",").length === block.columns.length)).toBe(true);
     }
