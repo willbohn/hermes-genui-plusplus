@@ -4,7 +4,30 @@
 
 ## Reproduce locally
 
-Run from the repository root with both Git objects available, system Chromium on PATH and the listed packages cached. Use a short, writable `TMPDIR` for Chromium's socket. The test does not need a running Hermes instance. If the web dependencies are already installed, pass `web/node_modules` directly instead of preparing the temporary dependency directory.
+The `rollback` job in [checks.yml](../../.github/workflows/checks.yml) runs on every pull request and on pushes to `dev` and `main`. It needs both original commits. Use a full clone or run `git fetch --unshallow origin dev` in a shallow clone. Missing objects, skipped cases and failed assertions must fail the job.
+
+Run from the repository root on Linux with Node 22, npm, uv and a sandboxed system browser. The probe defaults to `chromium` on `PATH`. To match CI, set `BROWSER_BIN=google-chrome` before running the commands. The Ubuntu runner also ships a `chromium` executable that cannot start its sandbox. Setup downloads the test dependencies. The probe uses synthetic homes and offline browser contexts. Keep `TMPDIR` short for Chromium's socket.
+
+```bash
+set -euo pipefail
+d=$(mktemp -d "${TMPDIR:-/tmp}/r.XXXXXXXX")
+trap 'rm -rf -- "$d"' EXIT
+mkdir "$d/web"
+cp web/package.json web/package-lock.json "$d/web/"
+npm ci --prefix "$d/web" --ignore-scripts --no-audit --no-fund
+uv venv --python 3.13 "$d/venv"
+python="$d/venv/bin/python"
+uv pip install --python "$python" pytest httpx fastapi psutil playwright==1.66.1
+env -i PATH="$PATH" HOME="$d" HERMES_HOME="$d/profile" TMPDIR="$d" \
+  "$python" -IB spikes/rollback/probe.py "$d/web/node_modules" "${BROWSER_BIN:-chromium}" | tee "$d/results"
+grep -Fx 'PASS 8 rollback cases' "$d/results"
+```
+
+Expect four cases per pin. Both the revised report and the single-revision control run with intermediate reopens and with none before history eviction. Only the cold single-revision controls should show two unchecked boxes despite saved ticks. To check the workflow itself, run `actionlint .github/workflows/checks.yml` and `zizmor --offline .github/workflows/checks.yml`.
+
+### Offline setup with cached packages
+
+With system `chromium` on `PATH`, a short writable `TMPDIR` and the following packages cached, use this alternative. If the web dependencies are already installed, pass `web/node_modules` directly instead of preparing the temporary dependency directory.
 
 ```sh
 set -eu
