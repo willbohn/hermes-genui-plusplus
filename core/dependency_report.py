@@ -1,0 +1,172 @@
+"""Local, create-only storage for a dependency report with one editable legacy note.
+
+The board's publication is the commit point. A source alone is never a live report.
+Reads return the current board unchanged, even when its original can no longer be attached.
+"""
+
+import json
+import os
+import re
+import secrets
+import tempfile
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+from typing import Literal, TypedDict
+
+from . import store
+from .check import check_blocks
+
+
+class Dependency(TypedDict):
+    schema: Literal[1]
+    kind: Literal["dependency"]
+    edges: list[list[str]]
+
+
+Block = dict[str, object]
+
+
+@dataclass(frozen=True)
+class Source:
+    graph: Dependency
+    blocks: list[Block]
+    binding: str
+
+
+@dataclass(frozen=True)
+class Report:
+    board: object
+    source: Source | None
+    warning: str | None
+
+
+def _encode(value: object) -> bytes:
+    raw = json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True).encode()
+    if len(raw) > store.BOARD_LIMIT:
+        raise store.BoardTooBig(f"{len(raw)} bytes")
+    return raw
+
+
+def _validate(graph: Dependency, blocks: list[Block]) -> None:
+    if (set(graph) != {"schema", "kind", "edges"} or type(graph["schema"]) is not int
+            or graph["schema"] != 1 or graph["kind"] != "dependency"
+            or not isinstance(graph["edges"], list) or not graph["edges"]
+            or not all(isinstance(edge, list) and len(edge) == 2 and
+                       all(isinstance(node, str) and node for node in edge) for edge in graph["edges"])):
+        raise ValueError("Invalid dependency graph")
+    if ([b.get("type") for b in blocks] != ["text", "checklist", "text", "table"]
+            or set(blocks[2]) != {"type", "text"} or blocks[0].get("text") == blocks[2].get("text")
+            or any("pp_source" in b for b in blocks) or check_blocks(blocks)):
+        raise ValueError("Expected a fallback, checklist, note and table")
+
+
+def _owner(root: Path) -> str:
+    return sha256(os.fsencode(root.resolve())).hexdigest()
+
+
+def _create(path: Path, raw: bytes) -> None:
+    # Link a verified, whole file without replacing an existing address, even in a race.
+    with tempfile.NamedTemporaryFile(dir=path.parent) as tmp:
+        tmp.write(raw)
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        tmp.seek(0)
+        if tmp.read() != raw:
+            raise OSError("Report verification failed")
+        path.hardlink_to(tmp.name)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def publish(root: Path, graph: Dependency, blocks: list[Block]) -> str:
+    """Publish a new source revision 1 in an explicit owning block store. No updates or profile search."""
+    _validate(graph, blocks)
+    board_id = store._unused_id([root])
+    payload = {"profile": _owner(root), "board": board_id, "revision": 1, "id": secrets.token_hex(16),
+               "graph": graph, "blocks": blocks}
+    digest = sha256(_encode(payload)).hexdigest()
+    source = _encode({"sha256": digest, "payload": payload})
+    board = _encode({"blocks": [{**blocks[0], "pp_source": f"1:{digest}"}, *blocks[1:]]})
+    folder = root.parent / "plusplus" / board_id
+    if root.is_symlink() or folder.parent.is_symlink():
+        raise ValueError("Expected a local report store")
+    root.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(mode=0o700, parents=True)  # Reserve even an interrupted publication's address.
+    _create(folder / "1.json", source)
+    _create(root / f"{board_id}.json", board)
+    return board_id
+
+
+def _unique(pairs: list[tuple[str, object]]) -> Block:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Ambiguous JSON key")
+    return result
+
+
+def _load(path: Path) -> object:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Missing or non-local file")
+    with path.open("rb") as handle:
+        raw = handle.read(store.BOARD_LIMIT + 1)
+    if len(raw) > store.BOARD_LIMIT:
+        raise store.BoardTooBig()
+    return json.loads(raw, object_pairs_hook=_unique)
+
+
+def original(root: Path, board_id: str, *, revision: int) -> Source | None:
+    """Explicit recovery only. A valid original may be unpublished or detached from the live board."""
+    if not re.fullmatch(store.ID_PATTERN, board_id) or root.is_symlink():
+        raise store.NoSuchBlock(board_id)
+    folder = root.parent / "plusplus" / board_id
+    if type(revision) is not int or revision != 1 or folder.parent.is_symlink() or folder.is_symlink():
+        return None
+    try:
+        record = _load(folder / "1.json")
+        if not isinstance(record, dict) or set(record) != {"sha256", "payload"}:
+            return None
+        payload = record["payload"]
+        digest = sha256(_encode(payload)).hexdigest()
+        if (record["sha256"] != digest or payload["profile"] != _owner(root) or payload["board"] != board_id
+                or type(payload["revision"]) is not int or payload["revision"] != revision
+                or not re.fullmatch(r"[0-9a-f]{32}", payload["id"])):
+            return None
+        source = Source(payload["graph"], payload["blocks"], f"1:{digest}")
+        _validate(source.graph, source.blocks)
+        return source
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError):
+        return None
+
+
+def read(root: Path, board_id: str, *, revision: int) -> Report:
+    """Resolve one original alongside the live note. None means no complete report, never use a preview."""
+    source = original(root, board_id, revision=revision)
+    try:
+        board = _load(root / f"{board_id}.json")
+    except (OSError, ValueError, RecursionError):
+        return Report(None, None, "Board missing or unreadable. Check the original separately.")
+    if source is None:
+        return Report(board, None, "Original unavailable or invalid. Showing legacy content only.")
+    detached = Report(board, None, "Report binding changed or ambiguous. Review the original separately.")
+    try:
+        if not isinstance(board, dict) or set(board) not in ({"blocks"}, {"blocks", "version", "updated_at"}):
+            return detached
+        if "version" in board and ((store.version_of(board) or 1) < 2 or not store.updated_at_of(board)):
+            return detached
+        live = store.blocks_of(board)
+        if len(live) != 4 or not isinstance(live[2], dict):
+            return detached
+        # Only the sibling note can differ. Never infer lineage from visible words or a board id.
+        fallback, checklist, original_note, table = source.blocks
+        note = live[2] if (store.version_of(board) or 1) > 1 else original_note
+        expected = [{**fallback, "pp_source": source.binding}, checklist, note, table]
+        if (set(note) != {"type", "text"} or note["type"] != "text" or not isinstance(note["text"], str)
+                or note["text"] == fallback["text"] or _encode(live) != _encode(expected)):
+            return detached
+        return Report(board, source, None)
+    except (ValueError, RecursionError):
+        return detached

@@ -1,0 +1,256 @@
+"""Run the two original GenUI releases against disposable boards. No Hermes installation or HTTP server."""
+
+import importlib
+import importlib.util
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+from types import ModuleType
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from playwright.sync_api import Browser, expect, sync_playwright
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+BASE = "394e03c8af13e4492417f52d551e39c7378584a1"
+PINS = {"0.5.0": BASE, "0.4.1": "4ef4780ceee77a6e21829cfcfd3968962994e57d"}
+GRAPH = {"schema": 1, "kind": "dependency", "edges": [["build", "test"], ["build", "package"]]}
+FALLBACK = {"type": "text", "text": "Build must finish before Test and Package. Timing unknown."}
+TICKS = {"type": "checklist", "items": ["Inspect logs", "Confirm retry"]}
+SPEC = {"title": "Synthetic Today", "sections": [{"from": "assistant.summary"}]}
+CONFIG = {"source": "demo", "temperature_unit": "fahrenheit"}
+ROWS = [[f"record-{i:02d}", "ok"] for i in range(1, 31)]
+ROWS[-1][1] = "detail " * 80 + "FINAL QUALIFICATION"
+TABLE = {"type": "table", "columns": ["Record", "Note"], "rows": ROWS}
+BLOCKS = [FALLBACK, TICKS, {"type": "text", "text": "Initial note"}, TABLE]
+
+
+def module(name: str, path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
+    loaded = importlib.util.module_from_spec(spec)
+    sys.modules[name] = loaded
+    spec.loader.exec_module(loaded)
+    return loaded
+
+
+def worktree() -> ModuleType:
+    module("fork", REPO / "__init__.py")
+    reports = importlib.import_module("fork.core.dependency_report")
+    assert Path(reports.__file__).resolve() == REPO / "core/dependency_report.py"
+    assert Path(reports.store.__file__).resolve() == REPO / "core/store.py"
+    return reports
+
+
+def exercise(browser: Browser, http: TestClient, addr: str, release: str, note: str, *,
+             download_board: object = None, evicted: bool = False) -> None:
+    """Every open uses a new browser context, with no shared React state or local storage."""
+    requests: list[tuple[str, str, str | None]] = []
+    errors: list[str] = []
+
+    def rest(path: str, method: str, body: object, session: str | None) -> object:
+        requests.append((method, path, session))
+        assert path in ("/pages", "/dashboard/head") or path.startswith(addr)
+        response = http.request(method, path, json=body)
+        response.raise_for_status()
+        return response.json()
+
+    with browser.new_context(offline=True) as context:
+        page = context.new_page()
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.expose_function("requestPlugin", rest)
+        page.add_script_tag(path="driver.js")
+        assert not errors, errors
+        page.evaluate("id => window.openBoard(id)", addr.split("/")[-1])
+        expect(page.get_by_text(FALLBACK["text"], exact=True)).to_be_visible()
+        expect(page.get_by_text(note, exact=True)).to_be_visible()
+        inspect = page.get_by_role("checkbox", name="Inspect logs")
+        retry = page.get_by_role("checkbox", name="Confirm retry")
+        if evicted:
+            assert ("GET", addr + "?version=1", "synthetic" if release == "0.5.0" else None) in requests, requests
+            expect(inspect).not_to_be_checked()
+            expect(retry).not_to_be_checked()
+        else:
+            expect(inspect).to_be_checked()
+        if download_board is not None:
+            expect(retry).not_to_be_checked()
+            retry.click()
+            page.wait_for_function("window.saved === true", timeout=5000)
+            assert ("PUT", addr + "/state", "synthetic" if release == "0.5.0" else None) in requests
+            page.get_by_role("button", name="Export board").click()
+            with page.expect_download() as download:
+                page.get_by_role("menuitem", name="JSON").click()
+            assert json.loads(download.value.path().read_bytes()) == download_board
+        if not evicted:
+            expect(retry).to_be_checked()
+        assert not errors, errors
+        for path in (addr, addr + "/state"):
+            assert ("GET", path, "synthetic" if release == "0.5.0" else None) in requests, requests
+
+
+def verify_return(board_id: str) -> None:
+    """Start with no prior Python imports of either plugin, no browser state and no supplied source."""
+    assert Path(os.environ["HERMES_HOME"]) == Path.home() / "profile" and Path.home() == Path.cwd()
+    reports = worktree()
+    root = Path.home() / "profile" / reports.store.STORE_DIR
+    result = reports.read(root, board_id, revision=1)
+    assert result.source is not None and result.warning is None, result.warning
+    assert result.source.graph == GRAPH and result.source.blocks == BLOCKS
+    rows = result.source.blocks[-1]["rows"]
+    assert rows == ROWS and len(rows) == 30 and rows[-1][1].index("FINAL QUALIFICATION") > 500
+    assert result.board["version"] == 10 and result.board["blocks"][2]["text"] == "Retry authorized, revision 10"
+    assert [0, 1] in reports.store.load_state(board_id, root).values()
+    print("  PASS fresh ++ reader: exact graph, 30/30 rows, final qualification, v10 note and saved ticks")
+
+
+def run(release: str, cold: bool) -> None:
+    # Load each release in a separate interpreter. The API and tools load distinct store modules.
+    assert Path.home() == Path.cwd() and Path(os.environ["HERMES_HOME"]) == Path.cwd() / "profile"
+    plugin = Path.cwd() / "hermes_genui"
+    api = module("legacy_api", plugin / "dashboard/plugin_api.py")
+    tool = api._pkg_module("tools.show_blocks")
+    reports = worktree()
+    base = reports.store
+    root = Path.cwd() / "profile" / base.STORE_DIR
+    for store in (api.store, tool.store):
+        store.default_root = lambda: root
+        store.profile_stores = lambda: []
+    assert not tool.check_blocks(BLOCKS)
+    assert not api.dashboard_spec.check_spec(SPEC)
+    api.dashboard_spec.save_spec(SPEC, root)
+    api.assistant_memory.save_config(CONFIG, root)
+    old_id = base.save([{"type": "text", "text": "Unrelated legacy board"}], root)
+    board_id = reports.publish(root, GRAPH, BLOCKS)
+    base.save_state(board_id, {"1": [0]}, root)
+    addr = f"/blocks/{board_id}"
+    source = root.parent / "plusplus" / board_id / "1.json"
+    live = root / f"{board_id}.json"
+    original_bytes = live.read_bytes()
+    original = json.loads(original_bytes)
+    assert set(original) == {"blocks"} and original["blocks"][0]["pp_source"]
+    assert original["blocks"][1:] == BLOCKS[1:] and "edges" not in original_bytes.decode()
+    source_bytes = source.read_bytes()
+    assert json.loads(source_bytes)["payload"]["graph"] == GRAPH
+    app = FastAPI()
+    app.include_router(api.router)
+    with TestClient(app) as http, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+        print(f"GenUI {release}, Chromium {browser.version}, cold={cold}", flush=True)
+        exercise(browser, http, addr, release, "Initial note", download_board=original)
+        if not cold:
+            exercise(browser, http, addr, release, "Initial note")
+        assert live.read_bytes() == original_bytes and not base.load_versions(board_id, root)
+        assert base.load_state(board_id, root) == {"1": [0, 1]}
+        assert base.load(board_id, root) == original
+        print("  PASS fallback, checkbox PUT, JSON download, unchanged board bytes")
+        if release == "0.5.0":
+            snapshot = api._pkg_module("core.board_page_snapshot").read_snapshot
+            assert snapshot(board_id, root=root).state == {"1": [0, 1]}
+            assert http.get(addr + "/page?version=1").status_code == 409
+
+        def replace(note: str) -> None:
+            # Only touch the note in the legacy response. No access to a ++ source or cached binding here.
+            blocks = http.get(addr).json()["blocks"]
+            blocks[2]["text"] = note
+            result = tool.show_blocks({"target": board_id, "blocks": blocks}, session_id="synthetic")
+            assert tool.tag_for(board_id) in result, result
+            assert http.get(addr).json()["blocks"] == blocks
+
+        replace("Retry authorized")
+        current = http.get(addr).json()
+        assert current["version"] == 2 and "genui_pp" not in current["stored"]
+        assert http.get(addr + "?version=1").json()["stored"] == original
+        text = http.get(addr + "/markdown?version=1").json()["markdown"]
+        assert FALLBACK["text"] in text and "record-12" in text and "18 more rows" in text
+        assert "record-30" not in text and "FINAL QUALIFICATION" not in text
+        if not cold:
+            exercise(browser, http, addr, release, "Retry authorized")
+        migrated = base.load_state(board_id, root)
+        assert [0, 1] in migrated.values(), migrated
+        if release == "0.5.0":
+            preview = snapshot(board_id, root=root)
+            assert preview.board == current["stored"] and preview.state == {}
+            print("  PASS standalone snapshot v1 ticks, v2 empty state, version query 409")
+        print("  PASS target v2; v1 exact (30 rows), Markdown 12; stored state", migrated)
+
+        for version in range(3, 11):
+            replace(f"Retry authorized, revision {version}")
+        assert [v["version"] for v in base.load_versions(board_id, root)] == list(range(2, 10))
+        for suffix in ("", "/markdown"):
+            missing = http.get(addr + suffix + "?version=1")
+            assert missing.status_code == 404 and "markdown" not in missing.json()
+        def check_return() -> None:
+            before = {p: p.read_bytes() for p in root.parent.rglob("*") if p.is_file()}
+            subprocess.run([sys.executable, "-B", "-I", __file__, "--return", board_id], check=True)
+            assert before == {p: p.read_bytes() for p in root.parent.rglob("*") if p.is_file()}
+
+        if cold:
+            assert migrated == {"1": [0, 1]}
+            check_return()  # No renderer reopen or state migration between the v1 click and eviction.
+        exercise(browser, http, addr, release, "Retry authorized, revision 10", evicted=cold)
+        print("  v10 legacy UI:", "both unchecked after v1 eviction" if cold else "both checked after v2 reopen")
+        check_return()
+
+        # A legacy rewrite from visible words alone must not revive the graph by matching prose.
+        plain = [FALLBACK, TICKS, {"type": "text", "text": "Rebuilt note"}, TABLE]
+        assert tool.tag_for(board_id) in tool.show_blocks({"target": board_id, "blocks": plain}, session_id="synthetic")
+        detached = reports.read(root, board_id, revision=1)
+        assert detached.source is None and detached.warning and detached.board["blocks"] == plain
+        assert reports.original(root, board_id, revision=1).blocks == BLOCKS
+        browser.close()
+
+    assert source.read_bytes() == source_bytes
+    assert base.load_state(board_id, root) == migrated
+    assert base.load(old_id, root) == [{"type": "text", "text": "Unrelated legacy board"}]
+    assert api.dashboard_spec.load_spec(root) == SPEC and api.assistant_memory.load_config(root) == CONFIG
+    print("  PASS v10 retains v2..9; v1 JSON/Markdown 404; source bytes, ticks, settings, old board intact")
+    print("  PASS unmarked rewrite detached, fallback readable, original separately retrievable")
+
+    if cold:
+        return
+
+    large = [{"type": "text", "text": "x" * (180 * 1024)}]
+    large_id = api.store.save(large, root)
+    for _ in range(3):
+        api.store.update(large_id, large, root)
+    assert [v["version"] for v in base.load_versions(large_id, root)] == [2, 3]
+    print("  PASS byte cap evicts v1 at v4 with 180 KiB text per version")
+
+
+def main() -> None:
+    deps = Path(sys.argv[1]).resolve()
+    for release, commit in PINS.items():
+        # Chromium puts a length-limited Unix socket under TMPDIR.
+        with tempfile.TemporaryDirectory(prefix="g-") as tmp:
+            work = Path(tmp)
+            env = {"PATH": os.environ["PATH"], "HOME": tmp, "HERMES_HOME": str(work / "profile"),
+                   "TMPDIR": tmp, "HERMES_PLATFORM": "desktop"}
+            archive = subprocess.check_output(["git", "archive", commit, "--prefix=hermes_genui/"], cwd=REPO, env=env)
+            with tarfile.open(fileobj=io.BytesIO(archive)) as files:
+                files.extractall(work, filter="data")
+            (work / "node_modules").symlink_to(deps, target_is_directory=True)
+            shutil.copy(HERE / "host.js", work)
+            shutil.copy(HERE / "sdk.js", work)
+            subprocess.run([deps / ".bin/esbuild", "host.js", "--bundle", "--alias:@hermes/plugin-sdk=./sdk.js",
+                            "--outfile=driver.js", "--log-level=error"], cwd=work, env=env, check=True)
+            for mode in ("reopened", "cold"):
+                subprocess.run([sys.executable, "-B", "-I", "-u", __file__, "--isolated", release, mode],
+                               cwd=work, env=env, check=True)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Run with assertions enabled")
+    if sys.argv[1:2] == ["--return"]:
+        verify_return(sys.argv[2])
+    elif sys.argv[1:2] == ["--isolated"]:
+        run(sys.argv[2], sys.argv[3] == "cold")
+    else:
+        main()
