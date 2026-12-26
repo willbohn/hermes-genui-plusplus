@@ -61,6 +61,7 @@ def test_refuse_before_write(tmp_path: Path, changes: dict[str, object]) -> None
 
 @pytest.mark.parametrize("changes", [
     {"at": "2027-02-29T00:00:00Z"}, {"at": "2028-02-29T23:59:59"}, {"at": "2028-03-01T00:00:00Z"},
+    pytest.param({"at": "2028-02-29T24:00:00Z"}, id="midnight-alias"),
     {"at": "2028-03-01T00:00:01Z"}, {"value": True}, {"value": 2**53}, {"value": float("inf")},
     {"value": "0"}, {"unit": "s"},
 ])
