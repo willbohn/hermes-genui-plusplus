@@ -75,6 +75,41 @@ for (const { name, block, cells, all, filters = [] } of corpus) {
   });
 }
 
+it.each([
+  ["Amount paid ", "$1,200", "1200", "Total: $3,000"],
+  ["Amount paid", "missing", "missing", "Subtotal: $1,800"],
+])("matches the exact declared label for key %j", async (key, first, csv, result) => {
+  pinLocale("en-US");
+  const { block } = corpus[0];
+  const [table] = readBlocks([{ ...block, columns: [{ ...block.columns[0], label: "Amount paid " }],
+    rows: [{ [key]: 1200 }, { spend: 1800 }] }]);
+  if (table?.type !== "table" || !("structured" in table)) throw Error("lost table");
+  const view = render(<StructuredTable {...table} />);
+  expect([...view.container.querySelectorAll("tbody td")].map(td => td.textContent)).toEqual([first, "$1,800"]);
+  expect(view.container.querySelector("tfoot")?.textContent).toContain(result);
+  expect((await tableCsvBlob(table).text()).trim()).toBe(`Amount paid ($)\r\n${csv}\r\n1800`);
+});
+
+it("keeps shop names when a count has no readable amounts", async () => {
+  const [table] = readBlocks([{ type: "table", columns: [{ id: "shop", label: "Shop", kind: "text" }],
+    rows: [{ cells: { shop: { text: "East" } } }, { shop: "West" }], aggregates: [{ column: "shop", op: "count" }] }]);
+  if (table?.type !== "table" || !("structured" in table)) throw Error("lost table");
+  const view = render(<StructuredTable {...table} />);
+  expect([...view.container.querySelectorAll("tbody td")].map(td => td.textContent)).toEqual(["East", "West"]);
+  expect(view.container.querySelector("tfoot")?.textContent).toContain("Withheld · Count: 0 (All rows; 0 of 2, 2 omitted (2 unreadable)");
+  expect((await tableCsvBlob(table).text()).trim()).toBe("Shop\r\nEast\r\nWest");
+});
+
+it("reads each source once, including separate nested sources", async () => {
+  const { block } = corpus[0];
+  const sources = [{ label: "POS" }];
+  const [table] = readBlocks([{ ...block, columns: [...block.columns, { id: "sources", label: "Sources", kind: "sources" }],
+    rows: [{ cells: { spend: 1200 }, sources }, { cells: { spend: 1800, sources: [{ label: "Bank" }] }, sources }] }]);
+  if (table?.type !== "table" || !("structured" in table)) throw Error("lost table");
+  expect(table.rows.map(row => row.sources)).toEqual([sources, [...sources, { label: "Bank" }]]);
+  expect((await tableCsvBlob(table).text()).trim()).toBe('Spend ($),Sources\r\n1200,POS\r\n1800,"POS, Bank"');
+});
+
 it("never substitutes a column by position or guesses between normalized ids", () => {
   const { block } = corpus[0];
   const invalid = { ...block, aggregates: [{ column: "ghost", op: "sum" }] };

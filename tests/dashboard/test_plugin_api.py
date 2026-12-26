@@ -392,6 +392,45 @@ def money(value: int | float | str, unit: str) -> str:
     return f"{'-' if value < 0 else ''}{unit}{abs(value):,}"
 
 
+@pytest.mark.parametrize(("key", "first", "result"), [
+    ("Amount paid ", "$1,200", "Total: $3,000"),
+    ("Amount paid", "missing", "Subtotal: $1,800"),
+])
+def test_exact_table_label(client: tuple[TestClient, ModuleType], tmp_path: Path,
+                           key: str, first: str, result: str) -> None:
+    http, api = client
+    mixed = TABLES[0]["block"]
+    block = {**mixed, "columns": [{**mixed["columns"][0], "label": "Amount paid "}],
+             "rows": [{key: 1200}, {"spend": 1800}]}
+    board_id = api.store.save({"blocks": [block]}, root=tmp_path)
+    markdown = http.get(f"/blocks/{board_id}/markdown").json()["markdown"]
+    assert f"| {first} |\n| $1,800 |" in markdown
+    assert result in markdown.splitlines()[-1]
+
+
+def test_table_sources_once_per_input(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
+    http, api = client
+    mixed = TABLES[0]["block"]
+    sources = [{"label": "POS"}]
+    block = {**mixed, "columns": [*mixed["columns"], {"id": "sources", "label": "Sources", "kind": "sources"}],
+             "rows": [{"cells": {"spend": 1200}, "sources": sources},
+                      {"cells": {"spend": 1800, "sources": [{"label": "Bank"}]}, "sources": sources}]}
+    board_id = api.store.save({"blocks": [block]}, root=tmp_path)
+    markdown = http.get(f"/blocks/{board_id}/markdown").json()["markdown"]
+    assert "| $1,200 | POS |\n| $1,800 | POS, Bank |" in markdown
+
+
+def test_count_keeps_shop_names(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
+    http, api = client
+    block = {"type": "table", "columns": [{"id": "shop", "label": "Shop", "kind": "text"}],
+             "rows": [{"cells": {"shop": {"text": "East"}}}, {"shop": "West"}],
+             "aggregates": [{"column": "shop", "op": "count"}]}
+    board_id = api.store.save({"blocks": [block]}, root=tmp_path)
+    markdown = http.get(f"/blocks/{board_id}/markdown").json()["markdown"]
+    assert "| East |\n| West |" in markdown
+    assert "Withheld · Count: 0" in markdown and "2 unreadable" in markdown
+
+
 @pytest.mark.parametrize("case", TABLES, ids=[c["name"] for c in TABLES])
 def test_table_totals_in_chat_and_downloads(client: tuple[TestClient, ModuleType], tmp_path: Path, case: dict) -> None:
     load_plugin_package()
