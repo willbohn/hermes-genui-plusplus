@@ -72,7 +72,7 @@ function committedVersion(data: unknown, said: number | undefined, viewing: numb
 // deps and let its scan re-commit forever.
 const NO_BLOCKS: Block[] = [];
 
-type State = { kind: "loading" } | { kind: "drawn"; blocks: Block[]; stored: unknown;
+type State = { kind: "loading" } | { kind: "drawn"; blocks: Block[]; stored: unknown; projectionOnly: boolean;
   version: number | null; align?: Align; textAlign?: Align; followUps?: FollowUp[] }
   | { kind: "failed" };
 
@@ -194,7 +194,7 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
             if (drawn.current && viewing === null) void promoteOnUpdate(actions.rest, id, drawn.current, blocks);
             if (viewing === null && (boardVersion ?? 0) >= 2) markLiving(id);
             drawn.current = blocks;
-            setState({ kind: "drawn", blocks, stored: envelope,
+            setState({ kind: "drawn", blocks, stored: envelope, projectionOnly: !isEnvelopeCarrying(data),
               version: committedVersion(data, boardVersion, viewing),
               align: boardAlign, textAlign: boardTextAlign, followUps: boardFollowUps });
             // Only the LIVE answer says what this address IS now: the live row and the roster's word about
@@ -282,6 +282,7 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   const chrome = useExportChrome({
     blocks: state.kind === "drawn" ? state.blocks : NO_BLOCKS,
     stored: state.kind === "drawn" ? state.stored : null,
+    projectionOnly: state.kind !== "drawn" || state.projectionOnly,
     boardId: id, drawnVersion: state.kind === "drawn" ? state.version : null,
     getBoard: () => tagRef.current?.querySelector<HTMLElement>(".hb-blocks") ?? null,
     getHost: () => tagRef.current,

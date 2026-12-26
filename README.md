@@ -310,7 +310,18 @@ Every board can open **full screen** and **export** its charts (PNG), tables (CS
 to see all rows that match the current filter. Use **Expand** to read past the ellipsis or **Copy** to copy the
 saved text without expanding it. Tab to a button and press Enter or Space. If the browser refuses clipboard
 access, select the expanded text and copy it manually. An older snapshot can show only what it saved. A literal
-ellipsis in the snapshot doesn't prove there's more. Text-only chat and Markdown downloads still have separate limits.
+ellipsis in the snapshot doesn't prove there's more.
+
+**Downloads (unreleased).** The board menu shows the version on screen. Markdown includes all saved rows of
+plain and structured tables, even inside closed sections. Text-only chat still previews up to 12 rows with short
+cells. Open a section to reach a table's CSV button. Filtering, sorting and paging don't change the files.
+Use JSON for the saved board, including original fields and whitespace. Markdown escapes table punctuation
+and writes line breaks and tabs as character references. Other visual blocks can still be summaries.
+
+If a saved block is marked incomplete or the host supplies only a preview, the menu warns you. Markdown
+requires an identifiable version and a nonempty response. If the reader dropped rows or columns, it refuses
+CSV rather than saving a partial table. Check the JSON for what was actually saved. None of these formats
+can restore content missing from the snapshot.
 
 [Structured table totals](tests/table-contract.md) cover all rows unless you filter the board. A subtotal
 shows how many amounts were readable. Conflicting amounts prevent a total. Downloads ignore the local filter.

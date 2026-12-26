@@ -20,14 +20,14 @@
   "expected": "one\ntwo\nthree"
  },
  {
-  "name": "text capped and inline-stripped",
+  "name": "text beyond chat limit",
   "blocks": [
    {
     "type": "text",
     "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
    }
   ],
-  "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+  "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
  },
  {
   "name": "text control and marks",
@@ -251,7 +251,7 @@
     ]
    }
   ],
-  "expected": "**Lodging, compared**\n| Hotel | Price, nightly | No\"tes |\n| --- | --- | --- |\n| Hotel Kanra | ¥42,000 | has a \"cypress\" bath |\n| Object | line break | piped\\|cell |\n| Short |  |  |\n| R4 |  |  |\n| R5 |  |  |\n| R6 |  |  |\n| R7 |  |  |\n| R8 |  |  |\n| R9 |  |  |\n| R10 |  |  |\n| R11 |  |  |\n| R12 |  |  |\n_(1 more rows)_"
+  "expected": "**Lodging, compared**\n| Hotel | Price, nightly | No\"tes |\n| --- | --- | --- |\n| Hotel Kanra | ¥42,000 | has a \"cypress\" bath |\n| Object | line&#10;break | piped\\|cell |\n| Short |  |  |\n| R4 |  |  |\n| R5 |  |  |\n| R6 |  |  |\n| R7 |  |  |\n| R8 |  |  |\n| R9 |  |  |\n| R10 |  |  |\n| R11 |  |  |\n| R12 |  |  |\n| R13 |  |  |"
  },
  {
   "name": "table no columns or rows",
@@ -266,7 +266,7 @@
     ]
    }
   ],
-  "expected": ""
+  "expected": "**Incomplete Markdown: unreadable table. Check the saved JSON.**"
  },
  {
   "name": "list ranked and rows",

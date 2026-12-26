@@ -4,7 +4,7 @@ import type { ItemInfo } from "../../core/info/types";
 import type { ReadChild } from "../../core/types";
 
 export type Highlight = { row: number } | { column: number };
-export type LegacyTable = { type: "table"; columns: string[]; rows: string[][]; highlight?: Highlight; caption?: string };
+export type LegacyTable = { incomplete?: true; type: "table"; columns: string[]; rows: string[][]; highlight?: Highlight; caption?: string };
 
 export type TableColumnKind = "text" | "number" | "currency" | "percent" | "date" | "badge" | "link" | "bar" | "sources";
 export type TableColumn = {
@@ -12,12 +12,13 @@ export type TableColumn = {
   tone?: "accent" | "good" | "warn" | "neutral"; max?: number; unit?: string;
 };
 export type Gap = "null" | "missing" | "conflict" | "unreadable";
-export type TableCell = { text: string; gap?: Gap; qualification?: string; value?: number; url?: string; tone?: "accent" | "good" | "warn" | "neutral" };
+export type TableCell = { text: string; gap?: Gap; qualification?: string; note?: string; value?: number; url?: string; tone?: "accent" | "good" | "warn" | "neutral" };
 export type TableSource = { label: string; url?: string };
 export type StructuredRow = { cells: Record<string, TableCell>; sources: TableSource[] } & ItemInfo;
 export type AggregateOp = "sum" | "avg" | "min" | "max" | "count";
 export type Aggregate = { column: string; op: AggregateOp; label: string };
 export type StructuredTable = {
+  incomplete?: true;
   type: "table"; caption?: string; structured: true; columns: TableColumn[]; rows: StructuredRow[];
   filterable: boolean; page: number; aggregates: Aggregate[];
   /** Reader-derived position for standalone submitted-row state. */
@@ -58,7 +59,7 @@ function safeUrl(v: unknown): string | undefined {
 function readSources(raw: unknown): TableSource[] {
   if (!Array.isArray(raw)) return [];
   const sources: TableSource[] = [];
-  for (const item of raw.slice(0, 4)) {
+  for (const item of raw) {
     const label = isObject(item) ? cellString(item.label, item.name, item.title) : cellString(item);
     if (!label) continue;
     const source: TableSource = { label };
@@ -180,6 +181,12 @@ function readCells(row: unknown, columns: TableColumn[], labels: unknown[], aggr
     if (numeric || aggregates.some(a => a.column === column.id)) {
       if (!isObject(nested)) candidates.push({}); // malformed container, never an amount
       const result = matches.some(m => m.owners.length > 1) ? gap("conflict") : numericCell(candidates, column);
+      // An explicit annotation is data too, but it must never replace a CSV amount or gap.
+      const notes = numeric ? candidates.flatMap(item => {
+        if (!isObject(item) || !("value" in item || "number" in item)) return [];
+        return cellString(item.text, item.label) ?? [];
+      }) : [];
+      if (notes.length) result.note = notes.join("\n");
       // Keep the gap as the amount for totals, CSV and sends. Its explanation is separate evidence.
       if (numeric && result.gap) {
         const qualification = isObject(value) ? cellString(value.text, value.label, value.value, value.number) : cellString(value);
@@ -247,7 +254,10 @@ function readStructuredTable(
   if (rawRows.length > MAX_ROWS) here.drop("table keeps 30 rows");
   if (!rows.length) return here.drop("table needs at least one row");
   const page = num(raw.page);
+  const incomplete = rawRows.length !== rows.length || raw.columns.length !== columns.length
+    || raw.truncated === true || raw.incomplete === true;
   return clean({ type: "table" as const, caption, structured: true as const, columns, rows,
+    incomplete: incomplete ? true as const : undefined,
     filterable: raw.filterable === true,
     interactive: raw.interactive === true,
     path: raw.interactive === true ? here.path : undefined,
@@ -298,6 +308,7 @@ export function readTable(raw: any, here: Trail, depth = 0, readChild?: ReadChil
     }
   }
   if (!columns.length) return here.drop("table needs columns");
+  const columnCount = columns.length;
   columns = keepFirst(columns, MAX_COLUMNS, here.at("columns"), "columns");
 
   const rows: string[][] = [];
@@ -309,7 +320,10 @@ export function readTable(raw: any, here: Trail, depth = 0, readChild?: ReadChil
   const kept = keepFirst(rows, MAX_ROWS, here.at("rows"), "rows");
 
   const highlight = readHighlight(raw.highlight, columns, kept, here.at("highlight"));
-  return clean({ type: "table" as const, columns, rows: kept, highlight, caption });
+  const incomplete = rowsToRead.length !== kept.length || columnCount !== columns.length
+    || raw.truncated === true || raw.incomplete === true;
+  return clean({ type: "table" as const, columns, rows: kept, highlight, caption,
+    incomplete: incomplete && kept.length ? true as const : undefined });
 }
 
 /** Column names as text: ["Phone", {label: "Price"}, 3] → ["Phone", "Price", "3"]. */
@@ -317,7 +331,7 @@ function readColumns(list: unknown[] | undefined): string[] {
   if (!list) return [];
   return list.map((c: any) => {
     if (c && typeof c === "object") return firstText([c.label, c.name, c.title], 40) ?? "";
-    return textOrNumber(c, 40) ?? "";
+    return typeof c === "string" ? c : textOrNumber(c, Infinity) ?? "";
   });
 }
 

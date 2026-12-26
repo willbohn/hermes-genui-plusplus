@@ -4,7 +4,7 @@ Hermes Desktop draws a `::blocks{id="..."}` line as a board. Telegram, Discord, 
 line as it is, so the `transform_llm_output` hook (text_only) swaps each tag for a Markdown version of its board.
 
 Everything here is shown in apps that render Markdown, and the blocks came from a model: control characters are
-stripped, every string is capped, only http(s) URLs survive, and a block that can't be read is skipped, never raised.
+stripped, chat strings are capped, only http(s) URLs survive, and a block that can't be read is skipped, never raised.
 Each type's own text is in blocks/<type>.py (text_<type>), listed in blocks.TYPES; this file walks a board and fits
 the result into one message.
 """
@@ -13,9 +13,11 @@ import re
 
 from ..blocks import PAGE_TYPES, TYPES
 from ..blocks.calculator import arithmetic
+from ..blocks.common import safe_text
 from ..blocks.info_text import info_line
 from ..blocks.layout import CONTAINERS, LAYOUT_TYPES
 from ..blocks.steps import text_steps
+from ..blocks.table import check_table
 from ..core.check import child_lists
 from ..core import drawn, store, surface
 
@@ -41,7 +43,13 @@ def _render(block: object, depth: int, labels: dict, full: bool) -> list[str]:
         _, render = TYPES[kind]
         return render(block, depth, lambda children, deeper: _pieces(children, deeper, labels, full))
     if kind == "table":
+        if full and check_table(block, "table"):
+            return ["**Incomplete Markdown: unreadable table. Check the saved JSON.**"]
         text = RENDERERS[kind](block, full=full)
+    elif full and kind in ("heading", "text"):
+        text = safe_text(block.get("text"), None, inline=kind == "heading")
+        if kind == "heading" and text:
+            text = f"**{text}**"
     elif kind == "steps":
         text = text_steps(block, labels.get(block.get("for")))
     else:
@@ -54,9 +62,15 @@ def _render(block: object, depth: int, labels: dict, full: bool) -> list[str]:
 
 def _render_safely(block: object, depth: int, labels: dict, full: bool) -> list[str]:
     try:
-        return _render(block, depth, labels, full)
-    except Exception:  # a malformed block is skipped: the reply must still go out
-        return []
+        pieces = _render(block, depth, labels, full)
+    except Exception:  # a malformed block must not prevent the rest of the reply
+        pieces = ["**Incomplete Markdown: a block could not be read. Check the saved JSON.**"] if full else []
+    if full and isinstance(block, dict):
+        if "pp_source" in block:
+            pieces.insert(0, "**Incomplete report: saved fallback only. The original graph is not included.**")
+        if block.get("truncated") is True or block.get("incomplete") is True:
+            pieces.insert(0, "**Incomplete content: the original is unavailable. Only saved content follows.**")
+    return pieces
 
 
 def _pieces(blocks: list, depth: int, labels: dict, full: bool) -> list[str]:

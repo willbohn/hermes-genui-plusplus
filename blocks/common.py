@@ -2,7 +2,7 @@
 versions are built from.
 
 Everything the text side writes is shown in apps that render Markdown, and the blocks came from a model: control
-characters are stripped, every string is capped, Markdown's link, image and HTML marks in the model's text are escaped
+characters are stripped, chat strings are capped, Markdown's link, image and HTML marks in the model's text are escaped
 (so only links the renderer builds itself are links) and only http(s) URLs survive.
 """
 
@@ -165,7 +165,7 @@ def md_escape(text: str) -> str:
     return MARKDOWN_MARKS.sub(r"\\\1", text)
 
 
-def safe_text(value: object, limit: int = MAX_STRING, inline: bool = True) -> str:
+def safe_text(value: object, limit: int | None = MAX_STRING, inline: bool = True) -> str:
     """A field as safe, short text: numbers formatted, other non-strings dropped, control characters stripped, capped,
     and Markdown's link, image and HTML marks escaped (md_escape).
 
@@ -181,7 +181,7 @@ def safe_text(value: object, limit: int = MAX_STRING, inline: bool = True) -> st
     if inline:
         text = text.replace("\n", " ")
     text = text.strip()
-    return md_escape(text if len(text) <= limit else text[: limit - 1] + "…")
+    return md_escape(text if limit is None or len(text) <= limit else text[: limit - 1] + "…")
 
 
 def one_line(value: object, limit: int) -> str:

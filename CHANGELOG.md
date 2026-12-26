@@ -31,6 +31,9 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   repair older boards with missing history.
 - Long table cells keep their saved text instead of stopping at the 500-unit preview. Expand or copy a cell
   with the keyboard. Open a collapsed section to see every row, or show all matching rows on a paged table.
+- Markdown downloads no longer stop at 12 plain rows or shorten table cells to 80 characters. Downloads
+  identify the version and row scope before saving. CSV keeps numeric notes separate from amounts and
+  refuses a table if the reader omitted rows or columns.
 
 ## 0.5.0 — details behind every item, and many more charts
 

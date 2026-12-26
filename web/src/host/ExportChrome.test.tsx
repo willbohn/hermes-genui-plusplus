@@ -244,6 +244,18 @@ describe("the board menu — JSON from memory, Markdown from the ONE writer", ()
     expect(JSON.parse(await files[0].blob.text())).toEqual(snapshot);
   });
 
+  it("does not advertise an older host projection as the original", async () => {
+    const files = watchDownloads();
+    const projection = { blocks: [TABLE], version: 3 };
+    render(<BlockTag id="7f3a09bc" streaming={false} load={async () => projection} />);
+    await waitFor(() => expect(document.querySelector(".hb-export")).toBeTruthy());
+    fireEvent.click(document.querySelector(".hb-export")!);
+    const menu = document.querySelector('[role="menu"]')!;
+    expect(menu.textContent).toContain("Board v3 · Incomplete");
+    fireEvent.click(menu.querySelectorAll("button")[1]);
+    expect(JSON.parse(await files[0].blob.text())).toEqual(projection);
+  });
+
   it("names the snapshot and scope, and refuses empty Markdown", async () => {
     const files = watchDownloads();
     const t = await drawnTag([TABLE], { rest: async () => ({ markdown: "  " }) });

@@ -59,6 +59,17 @@ signed numbers. JSON keeps the stored board, including the original inputs and a
 A `sources` column lists the row's sources once, followed by any separate sources in the cell.
 A local search changes only the on-screen result, not any of these files.
 
+Markdown also includes every plain table row. Text cells keep spaces, with escaped Markdown punctuation
+and numeric references for CR, LF and tab. Control and bidi marks are still removed. For a numeric cell with
+`value` or `number`, a distinct `text` or `label` appears beside the amount or gap in Markdown and in an
+extra `<label> note` column after the data columns in CSV. The note never changes the calculation.
+JSON keeps the snapshot itself, not the current filter, external originals or version history.
+
+Run `python -m pytest -c tests/pytest.ini --rootdir=tests tests/test_export_chrome.py::TestBoardFiles`
+to check the actual files in Chromium. The 30-row case reads Markdown and JSON with the section closed,
+then all three files with a filter that hides the last row. The last cell ends in `FINAL QUALIFICATION`
+after more than 500 characters. CSV is only available while the table is mounted.
+
 The browser uses JavaScript numbers, not arbitrary-precision accounting. Displayed amounts can round to
 12 decimal places. Keep the original JSON when exact decimal strings matter.
 
