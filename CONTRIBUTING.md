@@ -161,6 +161,9 @@ change. Installed Hermes only reads the shipped standalone assets. Browser regre
 Chromium and the installed frontend development dependencies; run `tests/test_standalone_*.py` with the Python
 checks above. The web CI job runs these tests and requires that none skip.
 
+For graphs, use the [Desktop and Webapp accessibility matrix](tests/accessibility.md). The browser regression
+checks a synthetic report through both renderer entries. It does not replace testing in the two clients.
+
 Every pull request runs the checks on GitHub (`.github/workflows/checks.yml`), including verification that both
 shipped renderers match their source.
 
