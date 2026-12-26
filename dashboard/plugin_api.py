@@ -237,13 +237,12 @@ async def post_assistant_item(item_id: str, request: Request):
     return item
 
 
-def _resolve_board(block_id: str, version: str | None):
+def _resolve_board(block_id: str, version: str | None, root: Path | None):
     """The board an address answers, and which version of it this is: (board, served_version, None) on
     success, (None, None, error answer) otherwise. ONE rule for both block doors: a board's address answers
     its CURRENT version by default; ?version=N reaches back into the archive and answers that version —
     a prior board is fetched by address, never redrawn. An unusable number is a 400; a number with no
     archive behind it is a 404."""
-    root = store.find_root(block_id)
     board = store.load(block_id, root)
     if board is None:
         return None, None, JSONResponse({"error": "not found"}, status_code=404)
@@ -276,9 +275,19 @@ def _json_ready(value):
     return value
 
 
+def _graph(root: Path | None, block_id: str, board: object) -> object | None:
+    """Never search for a source independently of the board or trust an inline graph."""
+    blocks = store.blocks_of(board)
+    if root is None or not blocks or not isinstance(blocks[0], dict) or "pp_source" not in blocks[0]:
+        return None
+    reports = _pkg_module("core.dependency_report")
+    return reports.client_graph(root, block_id, board) if reports is not None else None
+
+
 @router.get("/blocks/{block_id}")
 async def get_block(block_id: str, version: str | None = None):
-    board, served_version, error = _resolve_board(block_id, version)
+    root = store.find_root(block_id)
+    board, served_version, error = _resolve_board(block_id, version, root)
     if error is not None:
         return error
     # `stored` is the envelope exactly as it was saved, riding along so a board's JSON export is the board's
@@ -287,6 +296,8 @@ async def get_block(block_id: str, version: str | None = None):
     # (core/readBlocks.ts) reads the words it knows, as it always did. With ?version=N it is that version's
     # envelope, the same board this answer describes.
     answer = {"blocks": store.blocks_of(board), "stored": _json_ready(board)}
+    if version is None and (graph := _graph(root, block_id, board)) is not None:
+        answer["pp_graph"] = graph
     if served_version is not None:  # living boards: which version this answer is
         answer["version"] = served_version
     if (stamp := store.updated_at_of(board)) is not None:  # and when this version was written
@@ -331,7 +342,16 @@ async def get_block_page(block_id: str, request: Request):
         return _board_page_error(503, "board page unavailable")
 
     try:
-        snapshot = snapshot_module.read_snapshot(block_id, root=store.default_root())
+        root = store.default_root()
+        snapshot = snapshot_module.read_snapshot(block_id, root=root)
+        if isinstance(snapshot.board, dict):
+            graph = _graph(root, block_id, snapshot.board)
+            if graph is not None or "pp_graph" in snapshot.board:
+                board = dict(snapshot.board)
+                board.pop("pp_graph", None)
+                if graph is not None:
+                    board["pp_graph"] = graph
+                snapshot = snapshot._replace(board=board)
         asset = asset_module.load_renderer()
         page = html_module.render_page(snapshot, renderer=asset.renderer, expected_sha256=asset.expected_sha256,
                                       remote_images=images == ["1"])
@@ -359,7 +379,7 @@ async def get_block_markdown(block_id: str, version: str | None = None):
     own (the shared _resolve_board): the address answers its current version; ?version=N reaches back, so
     the export always says the version on screen. One writer means the file can never disagree with the
     reply — no second serializer to keep in step."""
-    board, _served, error = _resolve_board(block_id, version)
+    board, _served, error = _resolve_board(block_id, version, store.find_root(block_id))
     if error is not None:
         return error
     writer = _pkg_module("hooks.text_fallback")

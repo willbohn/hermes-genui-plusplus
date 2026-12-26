@@ -1,0 +1,104 @@
+"""The same graph must explain itself without a graph-aware renderer or its source file."""
+
+import importlib
+import json
+from pathlib import Path
+
+import pytest
+from conftest import ROOT, load_plugin_package
+
+load_plugin_package()
+reports = importlib.import_module("hermes_genui.core.dependency_report")
+text = importlib.import_module("hermes_genui.hooks.text_fallback").blocks_as_text
+cases = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())
+
+
+def test_dependency_round_trip(tmp_path: Path) -> None:
+    root = tmp_path / "blocks"
+    addr = reports.publish(root, cases["valid"])
+    result = reports.read(root, addr, revision=1)
+    assert result.source.graph == cases["valid"] and result.warning is None
+    blocks = result.board["blocks"]
+    assert [b["text"] for b in blocks] == cases["fallback"]
+    assert text(blocks).splitlines()[::2] == cases["fallback"]
+    assert "edges" not in json.dumps(result.board)
+    assert result.board == reports.store.load(addr, root)
+    appendix = importlib.import_module("hermes_genui.core.report_output").dependency_appendix(result)
+    assert 't1: "Test"' in appendix.text and 't2: "Test"' in appendix.text
+    assert 't2 -> b' in appendix.text and "Timing unknown." in appendix.text
+    assert "b,Test" not in appendix.csv and '"b","t1"' in appendix.csv
+    blocks[1]["text"] = "Corrected after rollback"
+    reports.store.update(addr, blocks, root)
+    changed = reports.read(root, addr, revision=1)
+    assert changed.source is None and changed.warning and changed.board["blocks"] == blocks
+    assert reports.original(root, addr, revision=1).graph == cases["valid"]
+
+
+def test_series_round_trip(tmp_path: Path) -> None:
+    root = tmp_path / "blocks"
+    addr = reports.publish(root, cases["series"])
+    result = reports.read(root, addr, revision=1)
+    assert result.source.graph == cases["series"]
+    assert [b["text"] for b in result.board["blocks"]][-2:] == [
+        "2028-02-29T23:59:59Z: 0 ms", "2028-03-01T00:00:00Z: missing (ms)",
+    ]
+    with pytest.raises(ValueError):
+        importlib.import_module("hermes_genui.core.report_output").dependency_appendix(result)
+
+
+@pytest.mark.parametrize("changes", [
+    cases["malformed"], cases["unknown"], {"schema": 2.0}, {"schema": True}, {"kind": "other"},
+    {"nodes": cases["valid"]["nodes"] * 2}, {"nodes": [{"id": "", "label": "Build"}], "edges": [["", ""]]},
+    {"edges": [["b", "t1"], ["b", "t1"]]}, {"edges": [["b", "t1", "t2"]]}, {"edges": [[{}, "b"]]},
+    {"source": " "}, {"caveat": "x\u202ey"}, {"finding": "**hidden**"}, {"finding": "x" * 301},
+    {"fallback": []}, {"unit": "ms"}, {"edges": []},
+])
+def test_refuse_before_write(tmp_path: Path, changes: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        reports.publish(tmp_path / "blocks", {**cases["valid"], **changes})
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("changes", [
+    {"at": "2027-02-29T00:00:00Z"}, {"at": "2028-02-29T23:59:59"}, {"at": "2028-03-01T00:00:00Z"},
+    {"at": "2028-03-01T00:00:01Z"}, {"value": True}, {"value": 2**53}, {"value": float("inf")},
+    {"value": "0"}, {"unit": "s"},
+])
+def test_invalid_point(tmp_path: Path, changes: dict[str, object]) -> None:
+    first, second = cases["series"]["points"]
+    with pytest.raises(ValueError):
+        reports.publish(tmp_path / "blocks", {**cases["series"], "points": [{**first, **changes}, second]})
+    assert not list(tmp_path.iterdir())
+
+
+def test_migrate_as_copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "blocks"
+    old = {"schema": 1, "kind": "dependency", "edges": [["Build", "Test"], ["Test", "Build"]]}
+    blocks = [{"type": "text", "text": "Hold release."}, {"type": "checklist", "items": ["Inspect"]},
+              {"type": "text", "text": "Draft"}, {"type": "table", "columns": ["Job"], "rows": [["Test"]]}]
+    addr = reports.publish(root, old, blocks, reviewed_note="Still waiting")
+    reports.store.save_state(addr, {"k:example": [0]}, root)
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    link = Path.hardlink_to
+
+    def interrupt(path: Path, target: str) -> None:
+        if path.parent == root:
+            raise OSError("No space")
+        link(path, target)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "hardlink_to", interrupt)
+        with pytest.raises(OSError, match="No space"):
+            reports.migrate_graph(root, addr, caveat="Timing unknown.", source="Log")
+    assert set(root.iterdir()) == {p for p in before if p.parent == root}
+    assert reports.read(root, addr, revision=1).source.graph == old
+    new = reports.migrate_graph(root, addr, caveat="Timing unknown.", source="Log")
+    assert new != addr and not reports.store.load_state(new, root)
+    graph = reports.read(root, new, revision=1).source.graph
+    assert graph["schema"] == 2 and graph["finding"] == "Hold release."
+    assert graph["nodes"] == [{"id": "n1", "label": "Build"}, {"id": "n2", "label": "Test"}]
+    assert graph["edges"] == [["n1", "n2"], ["n2", "n1"]]
+    assert all(p.read_bytes() == raw for p, raw in before.items())
+    reports.store.update(addr, blocks, root)  # Missing binding, even though the finding still matches.
+    with pytest.raises(ValueError):
+        reports.migrate_graph(root, addr, caveat="Timing unknown.", source="Log")
