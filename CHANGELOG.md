@@ -7,6 +7,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 ### Added
 
 - [Isolated build and installation checks](tests/isolated-install.md) for both renderers, plugin discovery and legacy calls.
+- A [service comparison helper](core/coverage.md) shows coverage and gaps beside the finding. It withholds
+  rankings when readings are missing, duplicated, or not confirmed comparable.
 - [GenUI++ upstream review policy](UPSTREAM.md) with a worked control chart decision and independent release pins.
 - The [dependency appendix](tests/report-output.md) keeps labels literal in text, Markdown, CSV, and a local SVG.
   Its optional Mermaid diagram uses generated node IDs and a readable key.
