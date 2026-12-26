@@ -1409,6 +1409,48 @@ class TestBoardFiles:
                 assert report.splitlines()[-30:] == expected
                 (downloads / "board-7f3a09bc.md").unlink()
 
+    @pytest.mark.parametrize("case", ["closed-details", "exact-keys", "numeric-notes"])
+    def test_saved_table_evidence(self, case: str) -> None:
+        note = "x" * 510 + " FINAL QUALIFICATION"
+        if case == "closed-details":
+            records = [[str(i), note if i == 30 else "OK"] for i in range(1, 31)]
+            detail = {"type": "table", "columns": ["ID", "Note"], "rows": records}
+            table = {"type": "table", "columns": [{"id": "name", "label": "Name"}],
+                     "rows": [{"name": "Evidence", "info": [detail]}]}
+            expected_csv = [["Name"], ["Evidence"]]  # CSV covers only its own table.
+            expected_md = [f"| {key} | {text} |" for key, text in records]
+        elif case == "exact-keys":
+            table = {"type": "table", "columns": ["pH", "PH", "Note"],
+                     "rows": [{"pH": note, "PH": "OK", "note": "first"},
+                              {"PH": "OK", "pH": note, "NOTE": "second"}]}
+            expected_csv = [["pH", "PH", "Note"], [note, "OK", "first"], [note, "OK", "second"]]
+            expected_md = [f"| {note} | OK | {key} |" for key in ("first", "second")]
+        else:
+            table = {"type": "table", "columns": [{"id": "v", "label": "N", "kind": "number"}],
+                     "rows": [{"v": {"text": note}}, {"v": {"label": note}}],
+                     "aggregates": [{"column": "v", "op": "sum"}]}
+            expected_csv = [["N", "N note"], ["unreadable", note], ["unreadable", note]]
+            expected_md = [f"| unreadable · {note} |"] * 2
+        board = {"blocks": [table]}
+        assert tf is not None
+        assert not importlib.import_module("hermes_genui.core.check").check_blocks(board["blocks"])
+        data = {**board, "__md__": {"1": tf.blocks_as_text(board["blocks"], limit=None)}}
+        with chrome_export_page(data, bundle(), door_off=False, chart_required=False,
+                                minimum_exports=1) as (cdp, downloads):
+            assert cdp.js("document.querySelectorAll('table').length") == 1
+            click_corner(cdp, 0)
+            raw = wait_file_diag(cdp, downloads, "table.csv").decode("utf-8-sig")
+            self.open_menu(cdp)
+            real_click(cdp, MENU_ITEM_2)
+            assert json.loads(wait_file_diag(cdp, downloads, "board-7f3a09bc.json")) == board
+            self.open_menu(cdp)
+            real_click(cdp, MENU_ITEM_1)
+            report = wait_file_diag(cdp, downloads, "board-7f3a09bc.md").decode()
+            assert list(csv.reader(io.StringIO(raw))) == expected_csv
+            assert "more rows" not in report and "\n".join(expected_md) in report
+            if case == "numeric-notes":
+                assert "Withheld" in report and "2 unreadable" in report
+
     def test_mixed_rows_in_the_three_downloads(self) -> None:
         cases = json.loads((REPO / "tests/fixtures/table.corpus.json").read_text(encoding="utf-8"))
         board = {"blocks": [next(c["block"] for c in cases if c["name"] == "mixed")]}

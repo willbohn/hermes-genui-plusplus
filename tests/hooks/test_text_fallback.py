@@ -910,6 +910,28 @@ def test_a_structured_table_row_gets_its_details_after_the_table_under_its_first
     assert lines[4:] == ["  - TCS: Large IT services firm."]
 
 
+def test_ambiguous_plain_keys_are_not_guessed() -> None:
+    table = {"type": "table", "columns": ["pH", "PH", "Name"],
+             "rows": [{"pH": None, "name": "A"}, {"ph": 5, "name": "B"}, {"NAME": 1, "name": 2}]}
+    report = tf.blocks_as_text([table], limit=None)
+    assert "Incomplete Markdown" in report
+    assert "| – |  | A |" in report and "|  |  | B |" in report and "|  |  |  |" in report
+
+
+def test_download_renders_detail_tables_once_with_warnings() -> None:
+    data = {"type": "table", "truncated": True, "columns": ["ID", "Note"],
+            "rows": [[i, "saved fragment"] for i in range(1, 31)]}
+    section = {"type": "section", "title": "Evidence", "children": [data]}
+    blocks = [{"type": "list", "items": [{"title": "Result", "info": [section]}]},
+              {"type": "stat", "label": "Count", "value": 30, "info": [data]}]
+    chat = tf.blocks_as_text(blocks)
+    assert "| 30 |" not in chat and "Incomplete" not in chat
+    report = tf.blocks_as_text(blocks, limit=None)
+    assert report.count("Incomplete content") == 2
+    assert report.count("| 30 | saved fragment |") == 2 and "more rows" not in report
+    assert tf.blocks_as_text(blocks) == chat
+
+
 def test_a_table_with_a_column_named_info_gives_no_details_lines():
     out = render({"type": "table", "columns": [{"id": "name", "label": "Stock"}, {"id": "info", "label": "Info"}],
                   "rows": [{"cells": {"name": {"text": "TCS"}, "info": {"text": "IT"}},

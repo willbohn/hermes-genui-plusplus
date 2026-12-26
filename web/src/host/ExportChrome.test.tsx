@@ -244,6 +244,27 @@ describe("the board menu — JSON from memory, Markdown from the ONE writer", ()
     expect(JSON.parse(await files[0].blob.text())).toEqual(snapshot);
   });
 
+  it("refuses CSV rather than guessing between case variants of a key or header", async () => {
+    const files = watchDownloads();
+    const t = await drawnTag([{ type: "table", columns: ["pH", "PH", "Name"],
+      rows: [{ pH: null, name: "A" }, { ph: 5, name: "B" }, { NAME: 1, name: 2 }] }]);
+    expect([...t.tag.querySelectorAll("tbody td")].map(cell => cell.textContent)).toEqual([
+      "–", "", "A", "", "", "B", "", "", "",
+    ]);
+    fireEvent.click(t.buttons()[0]);
+    await waitFor(() => expect(t.tag.textContent).toContain("Incomplete CSV"));
+    expect(files).toEqual([]);
+  });
+
+  it("warns about a truncated table inside closed row details", async () => {
+    const t = await drawnTag([{ type: "table", columns: [{ id: "name", label: "Name" }],
+      rows: [{ name: "Evidence", info: [{ ...TABLE, truncated: true }] }] }]);
+    fireEvent.click(t.tag.querySelector(".hb-export")!);
+    const menu = t.tag.querySelector('[role="menu"]')!;
+    expect(menu.textContent).toContain("Incomplete");
+    expect(menu.textContent).not.toContain("All saved rows");
+  });
+
   it("does not advertise an older host projection as the original", async () => {
     const files = watchDownloads();
     const projection = { blocks: [TABLE], version: 3 };
