@@ -6,7 +6,7 @@
 
 The `rollback` job in [checks.yml](../../.github/workflows/checks.yml) runs on every pull request and on pushes to `dev` and `main`. It needs both original commits. Use a full clone or run `git fetch --unshallow origin dev` in a shallow clone. Missing objects, skipped cases and failed assertions must fail the job.
 
-Run from the repository root on Linux with Node 22, npm, uv and a sandboxed system browser (`chromium` or `google-chrome` on `PATH`). CI uses the Ubuntu runner's packaged Chrome because its sandbox works where a downloaded headless shell may not launch. Setup downloads the test dependencies. The probe runs with synthetic homes and offline browser contexts. Keep `TMPDIR` short for Chromium's socket.
+Run from the repository root on Linux with Node 22, npm, uv and a sandboxed system browser. The probe defaults to `chromium` on `PATH`. To match CI, set `BROWSER_BIN=google-chrome` before running the commands. The Ubuntu runner also ships a `chromium` executable that cannot start its sandbox. Setup downloads the test dependencies. The probe uses synthetic homes and offline browser contexts. Keep `TMPDIR` short for Chromium's socket.
 
 ```bash
 set -euo pipefail
@@ -19,7 +19,7 @@ uv venv --python 3.13 "$d/venv"
 python="$d/venv/bin/python"
 uv pip install --python "$python" pytest httpx fastapi psutil playwright==1.66.1
 env -i PATH="$PATH" HOME="$d" HERMES_HOME="$d/profile" TMPDIR="$d" \
-  "$python" -IB spikes/rollback/probe.py "$d/web/node_modules" | tee "$d/results"
+  "$python" -IB spikes/rollback/probe.py "$d/web/node_modules" "${BROWSER_BIN:-chromium}" | tee "$d/results"
 grep -Fx 'PASS 8 rollback cases' "$d/results"
 ```
 

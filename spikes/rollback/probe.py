@@ -185,8 +185,7 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
     app = FastAPI()
     app.include_router(api.router)
     with TestClient(app) as http, sync_playwright() as playwright:
-        executable = shutil.which("chromium") or shutil.which("google-chrome")
-        assert executable, "Install Chromium or Google Chrome with sandbox support"
+        executable = os.environ["ROLLBACK_BROWSER"]
         browser = playwright.chromium.launch(executable_path=executable, chromium_sandbox=True)
         print(f"GenUI {release}, Chromium {browser.version}, cold={cold}, reviewed={reviewed}", flush=True)
         note = REVIEW if reviewed else "Initial note"
@@ -321,13 +320,19 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
 
 def main() -> None:
     deps = Path(sys.argv[1]).resolve()
+    # Ubuntu runners have multiple browsers with different sandbox support. Check the one we launch.
+    browser = sys.argv[2] if len(sys.argv) > 2 else "chromium"
+    executable = shutil.which(browser)
+    assert executable, f"Browser not found: {browser}"
+    print(f"Rollback browser: {executable}", flush=True)
+    subprocess.run([executable, "--version"], check=True)
     completed: set[tuple[str, bool, bool]] = set()
     for (release, commit), mode, publication in product(PINS.items(), ("reopened", "cold"), ("reviewed", "draft")):
         # Chromium puts a length-limited Unix socket under TMPDIR.
         with tempfile.TemporaryDirectory(prefix="g-") as tmp:
             work = Path(tmp)
             env = {"PATH": os.environ["PATH"], "HOME": tmp, "HERMES_HOME": str(work / "profile"),
-                   "TMPDIR": tmp, "HERMES_PLATFORM": "desktop"}
+                   "TMPDIR": tmp, "HERMES_PLATFORM": "desktop", "ROLLBACK_BROWSER": executable}
             archive = subprocess.check_output(["git", "archive", commit, "--prefix=hermes_genui/"], cwd=REPO, env=env)
             with tarfile.open(fileobj=io.BytesIO(archive)) as files:
                 assert files.pax_headers["comment"] == commit
