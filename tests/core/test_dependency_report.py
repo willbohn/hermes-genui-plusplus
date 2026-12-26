@@ -17,7 +17,8 @@ BLOCKS = [
     {"type": "text", "text": "Build must finish before Test and Package. Timing unknown."},
     {"type": "checklist", "items": ["Inspect logs", "Confirm retry"]},
     {"type": "text", "text": "Initial note"},
-    {"type": "table", "columns": ["Record", "Note"], "rows": [["last", "detail " * 80 + "FINAL QUALIFICATION"]]},
+    {"type": "table", "columns": ["Record", "Note"],
+     "rows": [[str(i), "ok"] for i in range(1, 30)] + [["30", "detail " * 80 + "FINAL QUALIFICATION"]]},
 ]
 
 
@@ -35,9 +36,34 @@ def test_separate_source_after_eviction(tmp_path: Path) -> None:
     assert result.board["blocks"][2]["text"] == "edited 10"
     assert result.board["version"] == 10
     assert reports.read(root, addr, revision=10).source is None
+    assert reports.read(root, addr, revision=True).source is None
+    assert [v["version"] for v in store.load_versions(addr, root)] == list(range(2, 10))
+    rows = result.source.blocks[-1]["rows"]
+    assert len(rows) == 30 and rows[-1][1].index("FINAL QUALIFICATION") > 500
+    store.save_state(addr, {"1": [0]}, root)
+    (root.parent / "plusplus" / addr / "1.json").unlink()
+    before = {p: p.read_bytes() for p in root.iterdir()}
+    unavailable = reports.read(root, addr, revision=1)
+    assert unavailable.warning and unavailable.source is None and unavailable.board == result.board
+    assert before == {p: p.read_bytes() for p in root.iterdir()}
 
 
-@pytest.mark.parametrize("change", ["missing", "changed", "duplicate", "removed", "table", "revision", "extra"])
+@pytest.mark.parametrize("suffix", [".state.json", ".versions.json"])
+def test_do_not_reuse_address_with_orphaned_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, suffix: str) -> None:
+    root = tmp_path / store.STORE_DIR
+    root.mkdir(parents=True)
+    orphan = root / ("abcd1234" + suffix)
+    orphan.write_bytes(b'{"1":[0]}')
+    monkeypatch.setattr(store, "_unused_id", lambda roots: "abcd1234")
+    with pytest.raises(FileExistsError):
+        reports.publish(root, GRAPH, BLOCKS)
+    assert orphan.read_bytes() == b'{"1":[0]}' and not (root / "abcd1234.json").exists()
+    assert reports.original(root, "abcd1234", revision=1) is None
+
+
+@pytest.mark.parametrize("change", [
+    "missing", "changed", "duplicate", "removed", "table", "revision", "extra", "blank",
+])
 def test_uncertain_binding_keeps_both_copies(tmp_path: Path, change: str) -> None:
     root = tmp_path / store.STORE_DIR
     addr = reports.publish(root, GRAPH, BLOCKS)
@@ -57,6 +83,8 @@ def test_uncertain_binding_keeps_both_copies(tmp_path: Path, change: str) -> Non
         blocks[0]["pp_source"] = "2:" + blocks[0]["pp_source"][2:]
     elif change == "extra":
         board["pp_source"] = blocks[0]["pp_source"]
+    elif change == "blank":
+        blocks[2]["text"] = "   "
     store.update(addr, board, root)
     result = reports.read(root, addr, revision=1)
     assert result.warning and result.source is None and result.board == store.load(addr, root)

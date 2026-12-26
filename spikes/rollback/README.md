@@ -1,10 +1,10 @@
-# Rollback after a legacy edit (F1, with the F2 lifecycle)
+# Recover a dependency report after a legacy edit
 
 **One report survives note edits if the editor retains the marked fallback block.** Both original releases lose the visible ticks on a first reopen after revision 1 expires. The saved ticks remain on disk. This is a local storage test, not a migration or release approval.
 
 ## Reproduce locally
 
-Run from the repository root with both Git objects available, system Chromium on PATH and the listed packages cached. The test does not need a running Hermes instance. If the web dependencies are already installed, pass `web/node_modules` directly instead of preparing the temporary dependency directory. The full offline web install lacked `whatwg-url`; this run used only the cached packages below.
+Run from the repository root with both Git objects available, system Chromium on PATH and the listed packages cached. Use a short, writable `TMPDIR` for Chromium's socket. The test does not need a running Hermes instance. If the web dependencies are already installed, pass `web/node_modules` directly instead of preparing the temporary dependency directory.
 
 ```sh
 set -eu
@@ -14,7 +14,7 @@ env -i PATH="$PATH" HOME="$d" TMPDIR="$d" npm install --prefix "$d/react" \
   --offline --ignore-scripts --no-audit --no-fund --cache="$HOME/.npm" --logs-max=0 \
   --userconfig=/dev/null --save-exact react@19.3.1 react-dom@19.3.1 scheduler@0.28.0 esbuild@0.28.2
 env -i PATH="$PATH" HOME="$d" HERMES_HOME="$d/profile" TMPDIR="$d" UV_CACHE_DIR="$HOME/.cache/uv" \
-  uv run --offline --no-project --python 3.14 -q --with pytest --with httpx --with fastapi --with psutil \
+  uv run --isolated --offline --no-project --python 3.14 -q --with pytest --with httpx --with fastapi --with psutil \
   --with playwright python -P spikes/rollback/probe.py "$d/react/node_modules"
 ```
 
@@ -22,12 +22,13 @@ env -i PATH="$PATH" HOME="$d" HERMES_HOME="$d/profile" TMPDIR="$d" UV_CACHE_DIR=
 
 `host.js` mounts each shipped `desktop/plugin.js` in offline Chromium through its registered directive. The SDK and host are substitutes. Playwright forwards the plugin's own requests to its FastAPI router in process. No server listens. Each reopen uses a new browser context. This tests the original renderer, not Hermes transcript parsing, host routing, plugin replacement or a working ++ client.
 
-## What passed on both pins
+## Observations in offline Chromium 159
 
 - One `blocks` registration per isolated plugin. The board showed “Build must finish before Test and Package. Timing unknown.” A click on **Confirm retry** saved alongside **Inspect logs**. The board bytes did not change. The JSON download matched the legacy board, including its binding but no graph.
-- Each edit read the original API's blocks, changed only the note and passed the list to `show_blocks(target=…)`. The old test lost an envelope-level `genui_pp` on this kind of save. The new block-level marker survived. At revision 2 the API still returned the exact legacy board at `?version=1`, including all 30 rows and the final qualification beyond character 500. That version's Markdown returned 12 rows and reported 18 more. The long cell was in row 30, so this does not isolate cell clipping.
+- Each edit read the original API's blocks, changed only the note and passed the list to `show_blocks(target=…)`. The block-level marker survived. At revision 2 the API still returned the exact legacy board at `?version=1`, including all 30 rows and the final qualification beyond character 500. That version's Markdown returned 12 rows and reported 18 more. The long cell was in row 30, so this does not isolate cell clipping.
 - At revision 10 the archive held only revisions 2 through 9. Both JSON and Markdown requests for revision 1 returned 404. A separate store-only case with 180 KiB of text per revision evicted revision 1 by revision 4. These are expected retention limits, not evidence of damage to existing users' boards.
 - A fresh ++ reader recovered the exact graph and original blocks, including all rows and `FINAL QUALIFICATION`, alongside the revision 10 note. All plugin data files were byte-identical before and after the read. The source, saved ticks, separate old board, dashboard spec and synthetic settings survived. A further legacy rewrite using identical visible fallback text without the marker left the board readable and the original separately recoverable, with no automatic attachment.
+- With only the synthetic source file moved aside, the same revision 1 read in a fresh process returned a warning and no source. The intact table in the live board did not count as a complete report. The revision 10 note and ticks remained unchanged.
 - **Cold display limitation:** reopening at revision 2 added an identity key for both ticks. Both displayed at revision 10. Skipping all intermediate opens left only `{"1":[0,1]}`. The ++ read succeeded before any reopen. Both legacy renderers then requested the missing revision 1 and showed both boxes unchecked. Neither the UI nor the ++ reader erased the saved values.
 - On v0.5.0 only, the standalone snapshot included the ticks at revision 1 but returned empty state at revision 2. The page route refused `?version=1` with 409. The saved ticks still existed on disk. This separate preview path is not a Webapp sign-off.
 
@@ -63,4 +64,6 @@ The writer verifies private temporary files, then uses local hard links to publi
 
 On return, preserve the latest legacy text and state. Offer the original separately if association is uncertain. A removed graph must not silently reappear. If the requested source is missing, corrupt or ambiguous, keep the readable board, warn and refuse a complete export. Never substitute the latest version, a preview or a stale backup. Before migration, back up the owning profile's plugin data and settings. If verification fails, stop writes, retain both pre-switch and post-edit copies, restore into a separate temporary home and reconcile by revision before any switch.
 
-**Not verified:** actual Desktop or Webapp installation, same-chat routing, uninstall retention, ++ rendering, complete exports or all eight graph types. F1 and F2 stay open.
+**Scope:** This is an internal Python API, not a registered tool or download route. It requires a trusted local profile directory and a filesystem with hard links and directory sync. A collision with existing state or history stops publication. The caller supplies the graph and matching prose. The reader checks their stored association, not the truth of the prose.
+
+**Not verified:** actual Desktop or Webapp installation, same-chat routing, uninstall retention, ++ rendering, complete exports or all eight graph types.

@@ -14,6 +14,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Literal, TypedDict
 
+from ..blocks.common import has_text
 from . import store
 from .check import check_blocks
 
@@ -49,13 +50,14 @@ def _encode(value: object) -> bytes:
 
 
 def _validate(graph: Dependency, blocks: list[Block]) -> None:
-    if (set(graph) != {"schema", "kind", "edges"} or type(graph["schema"]) is not int
+    if (not isinstance(graph, dict) or set(graph) != {"schema", "kind", "edges"} or type(graph["schema"]) is not int
             or graph["schema"] != 1 or graph["kind"] != "dependency"
             or not isinstance(graph["edges"], list) or not graph["edges"]
             or not all(isinstance(edge, list) and len(edge) == 2 and
-                       all(isinstance(node, str) and node for node in edge) for edge in graph["edges"])):
+                       all(has_text(node) for node in edge) for edge in graph["edges"])):
         raise ValueError("Invalid dependency graph")
-    if ([b.get("type") for b in blocks] != ["text", "checklist", "text", "table"]
+    if (not isinstance(blocks, list) or not all(isinstance(b, dict) for b in blocks)
+            or [b.get("type") for b in blocks] != ["text", "checklist", "text", "table"]
             or set(blocks[2]) != {"type", "text"} or blocks[0].get("text") == blocks[2].get("text")
             or any("pp_source" in b for b in blocks) or check_blocks(blocks)):
         raise ValueError("Expected a fallback, checklist, note and table")
@@ -85,15 +87,19 @@ def _create(path: Path, raw: bytes) -> None:
 def publish(root: Path, graph: Dependency, blocks: list[Block]) -> str:
     """Publish a new source revision 1 in an explicit owning block store. No updates or profile search."""
     _validate(graph, blocks)
+    if root.is_symlink() or (root.parent / "plusplus").is_symlink():
+        raise ValueError("Expected a local report store")
     board_id = store._unused_id([root])
+    # Legacy history and answers are keyed only by address, even if the board itself was lost.
+    for path in (store.history_path(board_id, root), root / f"{board_id}.state.json"):
+        if path.exists() or path.is_symlink():
+            raise FileExistsError("Report address already has saved data")
     payload = {"profile": _owner(root), "board": board_id, "revision": 1, "id": secrets.token_hex(16),
                "graph": graph, "blocks": blocks}
     digest = sha256(_encode(payload)).hexdigest()
     source = _encode({"sha256": digest, "payload": payload})
     board = _encode({"blocks": [{**blocks[0], "pp_source": f"1:{digest}"}, *blocks[1:]]})
     folder = root.parent / "plusplus" / board_id
-    if root.is_symlink() or folder.parent.is_symlink():
-        raise ValueError("Expected a local report store")
     root.mkdir(parents=True, exist_ok=True)
     folder.mkdir(mode=0o700, parents=True)  # Reserve even an interrupted publication's address.
     _create(folder / "1.json", source)
@@ -115,7 +121,7 @@ def _load(path: Path) -> object:
         raw = handle.read(store.BOARD_LIMIT + 1)
     if len(raw) > store.BOARD_LIMIT:
         raise store.BoardTooBig()
-    return json.loads(raw, object_pairs_hook=_unique)
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
 
 
 def original(root: Path, board_id: str, *, revision: int) -> Source | None:
@@ -164,7 +170,7 @@ def read(root: Path, board_id: str, *, revision: int) -> Report:
         fallback, checklist, original_note, table = source.blocks
         note = live[2] if (store.version_of(board) or 1) > 1 else original_note
         expected = [{**fallback, "pp_source": source.binding}, checklist, note, table]
-        if (set(note) != {"type", "text"} or note["type"] != "text" or not isinstance(note["text"], str)
+        if (set(note) != {"type", "text"} or note["type"] != "text" or not has_text(note["text"])
                 or note["text"] == fallback["text"] or _encode(live) != _encode(expected)):
             return detached
         return Report(board, source, None)

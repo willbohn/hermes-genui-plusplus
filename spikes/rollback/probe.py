@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from itertools import product
 from pathlib import Path
 from types import ModuleType
 
@@ -95,18 +96,23 @@ def exercise(browser: Browser, http: TestClient, addr: str, release: str, note: 
             assert ("GET", path, "synthetic" if release == "0.5.0" else None) in requests, requests
 
 
-def verify_return(board_id: str) -> None:
+def verify_return(board_id: str, *, missing: bool) -> None:
     """Start with no prior Python imports of either plugin, no browser state and no supplied source."""
     assert Path(os.environ["HERMES_HOME"]) == Path.home() / "profile" and Path.home() == Path.cwd()
     reports = worktree()
     root = Path.home() / "profile" / reports.store.STORE_DIR
     result = reports.read(root, board_id, revision=1)
+    assert result.board["version"] == 10 and result.board["blocks"][2]["text"] == "Retry authorized, revision 10"
+    assert [0, 1] in reports.store.load_state(board_id, root).values()
+    if missing:
+        assert result.warning and result.source is None and result.board["blocks"][-1] == TABLE
+        assert reports.original(root, board_id, revision=1) is None
+        print("  PASS missing source: warning, no original despite intact table, v10 note and saved ticks")
+        return
     assert result.source is not None and result.warning is None, result.warning
     assert result.source.graph == GRAPH and result.source.blocks == BLOCKS
     rows = result.source.blocks[-1]["rows"]
     assert rows == ROWS and len(rows) == 30 and rows[-1][1].index("FINAL QUALIFICATION") > 500
-    assert result.board["version"] == 10 and result.board["blocks"][2]["text"] == "Retry authorized, revision 10"
-    assert [0, 1] in reports.store.load_state(board_id, root).values()
     print("  PASS fresh ++ reader: exact graph, 30/30 rows, final qualification, v10 note and saved ticks")
 
 
@@ -186,9 +192,11 @@ def run(release: str, cold: bool) -> None:
         for suffix in ("", "/markdown"):
             missing = http.get(addr + suffix + "?version=1")
             assert missing.status_code == 404 and "markdown" not in missing.json()
-        def check_return() -> None:
+
+        def check_return(*, missing: bool = False) -> None:
             before = {p: p.read_bytes() for p in root.parent.rglob("*") if p.is_file()}
-            subprocess.run([sys.executable, "-B", "-I", __file__, "--return", board_id], check=True)
+            mode = "--missing" if missing else "--return"
+            subprocess.run([sys.executable, "-B", "-I", __file__, mode, board_id], check=True)
             assert before == {p: p.read_bytes() for p in root.parent.rglob("*") if p.is_file()}
 
         if cold:
@@ -197,6 +205,12 @@ def run(release: str, cold: bool) -> None:
         exercise(browser, http, addr, release, "Retry authorized, revision 10", evicted=cold)
         print("  v10 legacy UI:", "both unchecked after v1 eviction" if cold else "both checked after v2 reopen")
         check_return()
+        # Keep the intact legacy table but take its source out of the synthetic store.
+        held = source.rename(Path.cwd() / "held.json")
+        try:
+            check_return(missing=True)
+        finally:
+            held.rename(source)
 
         # A legacy rewrite from visible words alone must not revive the graph by matching prose.
         plain = [FALLBACK, TICKS, {"type": "text", "text": "Rebuilt note"}, TABLE]
@@ -226,7 +240,7 @@ def run(release: str, cold: bool) -> None:
 
 def main() -> None:
     deps = Path(sys.argv[1]).resolve()
-    for release, commit in PINS.items():
+    for (release, commit), mode in product(PINS.items(), ("reopened", "cold")):
         # Chromium puts a length-limited Unix socket under TMPDIR.
         with tempfile.TemporaryDirectory(prefix="g-") as tmp:
             work = Path(tmp)
@@ -240,16 +254,15 @@ def main() -> None:
             shutil.copy(HERE / "sdk.js", work)
             subprocess.run([deps / ".bin/esbuild", "host.js", "--bundle", "--alias:@hermes/plugin-sdk=./sdk.js",
                             "--outfile=driver.js", "--log-level=error"], cwd=work, env=env, check=True)
-            for mode in ("reopened", "cold"):
-                subprocess.run([sys.executable, "-B", "-I", "-u", __file__, "--isolated", release, mode],
-                               cwd=work, env=env, check=True)
+            subprocess.run([sys.executable, "-B", "-I", "-u", __file__, "--isolated", release, mode],
+                           cwd=work, env=env, check=True)
 
 
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run with assertions enabled")
-    if sys.argv[1:2] == ["--return"]:
-        verify_return(sys.argv[2])
+    if sys.argv[1:2] in (["--return"], ["--missing"]):
+        verify_return(sys.argv[2], missing=sys.argv[1] == "--missing")
     elif sys.argv[1:2] == ["--isolated"]:
         run(sys.argv[2], sys.argv[3] == "cold")
     else:
