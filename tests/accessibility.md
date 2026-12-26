@@ -10,7 +10,7 @@ In the temporary source tree, after `npm ci`, run this from its root with the sa
 
 ```sh
 uv run --no-project -q --with pytest --with httpx --with fastapi --with psutil \
-  --with 'opentelemetry-api<1.46' --with 'opentelemetry-sdk<1.46' \
+  --with "opentelemetry-api<1.46" --with "opentelemetry-sdk<1.46" \
   pytest -c tests/pytest.ini --rootdir=tests -v tests/test_standalone_accessibility.py \
   tests/test_standalone_browser.py::test_compiled_standalone_theme \
   tests/test_standalone_browser.py::test_compiled_standalone_chart_overlay
