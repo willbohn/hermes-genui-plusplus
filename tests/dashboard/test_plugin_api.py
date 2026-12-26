@@ -522,6 +522,17 @@ def test_plain_table_preview_is_not_a_download(client: tuple[TestClient, ModuleT
     assert report.splitlines()[2:] == [f"| record-{i} | {note} |" for i in range(1, 31)]
 
 
+def test_download_keeps_numeric_qualifications_and_prose(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
+    http, api = client
+    note = "x" * 510 + " FINAL QUALIFICATION"
+    blocks = [{"type": "text", "text": note}, {"type": "table", "columns": [
+        {"id": "v", "label": "Spend", "kind": "currency", "unit": "$"}],
+        "rows": [{"v": {"value": 17, "text": note}}, {"v": {"value": None, "text": note}}]}]
+    key = api.store.save(blocks, root=tmp_path)
+    report = http.get(f"/blocks/{key}/markdown").json()["markdown"]
+    assert report.startswith(note) and f"| $17 · {note} |\n| null · {note} |" in report
+
+
 def test_explicitly_incomplete_download(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
     http, api = client
     blocks = [{"type": "text", "text": "Fallback", "pp_source": "1:missing"},

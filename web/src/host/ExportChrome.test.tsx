@@ -223,6 +223,15 @@ describe("the corner tap writes bytes the page already has", () => {
 });
 
 describe("the board menu — JSON from memory, Markdown from the ONE writer", () => {
+  it("keeps a note separate from the raw amount or gap in CSV", async () => {
+    const files = watchDownloads();
+    const text = "日".repeat(510) + " FINAL QUALIFICATION";
+    const t = await drawnTag([{ type: "table", columns: [{ id: "v", label: "Spend", kind: "currency", unit: "$" }],
+      rows: [{ v: { value: 17, text } }, { v: { value: null, text } }] }]);
+    fireEvent.click(t.buttons()[0]);
+    expect(await files[0].blob.text()).toBe(csvOf(["Spend ($)", "Spend note"], [["17", text], ["null", text]]));
+  });
+
   it("names the snapshot and scope, and refuses empty Markdown", async () => {
     const files = watchDownloads();
     const t = await drawnTag([TABLE], { rest: async () => ({ markdown: "  " }) });
