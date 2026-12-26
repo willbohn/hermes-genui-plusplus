@@ -1,13 +1,22 @@
 """table: columns and rows, sortable on Hermes Desktop."""
 
 import re
+from collections import Counter
+from decimal import Decimal
+from typing import Literal
 
-from .common import cell_value, fmt_num, md_table, safe_text, table_cell
+from .common import cell_value, md_table, safe_text, table_cell
 from .info_text import info_words
 
 MAX_TABLE_ROWS = 12
 COLUMN_KINDS = {"text", "number", "currency", "percent", "date", "badge", "link", "bar", "sources"}
-AGGREGATE_OPS = {"sum", "avg", "min", "max", "count"}
+AGGREGATE_OPS = {"sum": "Total", "avg": "Average", "min": "Minimum", "max": "Maximum", "count": "Count"}
+NUMERIC = ("currency", "number", "percent", "bar")
+Amount = Decimal | Literal["missing", "null", "unreadable", "conflict"]
+
+
+def column_id(raw: object) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", raw.strip()).lower() if isinstance(raw, str) else ""
 
 
 def is_structured(block: dict) -> bool:
@@ -22,7 +31,7 @@ def is_structured(block: dict) -> bool:
 
 def info_is_a_column(block: dict) -> bool:
     """Whether a structured table names one of its (first 8) columns "info", with the id read the way the web reader
-    reads it (web/src/blocks/table/read.ts readStructuredColumns): `id` (else `key`) trimmed, cut to 40, each run of
+    reads it (web/src/blocks/table/read.ts readStructuredColumns): `id` (else `key`) trimmed, each run of
     other characters made "-", lower case. A row's `info` is then that column's cell, not details.
 
     [{"id": "shop"}, {"id": "Info"}] → True;  [{"id": "info notes"}] → False ("info-notes")
@@ -34,7 +43,7 @@ def info_is_a_column(block: dict) -> bool:
         if not isinstance(column, dict):
             continue
         raw = column.get("id") if column.get("id") is not None else column.get("key")
-        if isinstance(raw, str) and raw.strip() and re.sub(r"[^A-Za-z0-9_-]+", "-", raw.strip()[:40]).lower() == "info":
+        if column_id(raw) == "info":
             return True
     return False
 
@@ -51,7 +60,7 @@ def check_structured(block: dict, path: str) -> list[tuple[str, str]]:
         if not isinstance(column, dict):
             problems.append((f"{path}.columns.{i}", "column needs id and label"))
             continue
-        cid = safe_text(column.get("id"), 40)
+        cid = column_id(column.get("id"))
         if not cid or cid in ids:
             problems.append((f"{path}.columns.{i}", "column id is missing or used twice"))
         else:
@@ -100,81 +109,155 @@ def check_table(block: dict, path: str) -> list[tuple[str, str]]:
     return problems
 
 
-def structured_cell(row: dict, column: dict) -> str:
-    cid = safe_text(column.get("id"), 40)
+def _amount(raw: object) -> Amount:
+    if raw is None:
+        return "null"
+    if isinstance(raw, str):
+        raw = raw.strip(" \t\r\n")
+        if not re.fullmatch(r"[+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?", raw):
+            return "unreadable"
+        raw = raw.replace(",", "")
+    elif isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return "unreadable"
+    value = Decimal(str(raw))
+    return value if value.is_finite() and value.copy_abs() <= 2**53 - 1 else "unreadable"
+
+
+def _resolve(candidates: list[object]) -> Amount:
+    """Read all aliases before choosing. A nested null can coexist with a flat amount, not override it."""
+    if not candidates:
+        return "missing"
+    amounts: set[Amount] = set()
+    for cell in candidates:
+        fields = [cell[k] for k in ("value", "number") if k in cell] if isinstance(cell, dict) else []
+        amounts.update(_amount(v) for v in fields or [cell])
+    amounts.discard("null")
+    if not amounts:
+        return "null"
+    return amounts.pop() if len(amounts) == 1 else "conflict"
+
+
+def _display(value: Amount, column: dict) -> str:
+    if isinstance(value, str):
+        return value
+    unit = table_cell(column.get("unit"))
+    digits = f"{value.copy_abs():,.12f}".rstrip("0").rstrip(".")
+    if value and digits == "0":
+        digits = str(value.copy_abs().normalize())
+    sign = "-" if value < 0 else ""
+    if unit and unit[0] in "$₹€£¥":
+        suffix = " Cr" if unit[1:] == "Cr" else unit[1:]
+        return f"{sign}{unit[0]}{digits}{suffix}"
+    if not unit and column.get("kind") == "percent":
+        unit = "%"
+    return f"{sign}{digits}" + (unit if unit in ("", "%") else f" {unit}")
+
+
+def _text_cell(row: dict, column: dict, candidates: list[object]) -> str:
+    cell = next((v for v in candidates if v is not None), None)
     if column.get("kind") == "sources":
         sources = row.get("sources") or []
-        labels = [
-            safe_text(s.get("label") if isinstance(s, dict) else s, 40)
-            for s in sources if isinstance(s, (dict, str))
-        ]
-        return ", ".join(x for x in labels if x)
-    cell = (row.get("cells") or {}).get(cid)
-    if not isinstance(cell, dict):
-        return ""
-    value = cell.get("value")
-    if column.get("kind") == "currency" and isinstance(value, (int, float)):
-        return f"{safe_text(column.get('unit'), 12)}{fmt_num(value)}".strip()
-    if column.get("kind") == "percent" and isinstance(value, (int, float)):
-        return f"{fmt_num(value)}%"
-    if isinstance(value, (int, float)):
-        return fmt_num(value)
-    return table_cell(cell.get("text"))
+        return ", ".join(table_cell(s.get("label") if isinstance(s, dict) else s) for s in sources)
+    if isinstance(cell, dict):
+        cell = next((cell[k] for k in ("text", "label", "value", "number") if cell.get(k) is not None), None)
+    return table_cell(cell)
 
 
-def _row_details(rows: list, first_column: dict) -> list[str]:
-    """The rows' details, after the table (a line can't sit under a row inside a Markdown table), each under the row's
-    first cell:  "  - TCS: Large IT services firm."  A row whose first cell is empty is named by its number."""
-    lines = []
-    for number, row in enumerate(rows, start=1):
-        details = info_words(row)
-        if details:
-            lines.append(f"  - {structured_cell(row, first_column) or f'Row {number}'}: {details}")
-    return lines
+def _footer(column: dict, cells: list[Amount], aggregate: dict) -> str:
+    op = aggregate["op"]
+    values = [v for v in cells if isinstance(v, Decimal)]
+    gaps = Counter(v for v in cells if isinstance(v, str))
+    name = table_cell(column.get("label") or column["id"])
+    label = AGGREGATE_OPS[op]
+    scope = "All rows"
+    if gaps:
+        reasons = ", ".join(f"{n} {reason}" for reason, n in gaps.items())
+        scope += f"; {len(values)} of {len(cells)}, {gaps.total()} omitted ({reasons})"
+        status = "Withheld" if not values or "conflict" in gaps else "Subtotal"
+        label = status if op == "sum" else f"{status} · {label}"
+    else:
+        custom = safe_text(aggregate.get("label"), 40)
+        if custom and custom not in (name, label):
+            label = f"{custom} · {label}"
+    if op == "count":
+        label += f": {len(values)}"
+    elif values and "conflict" not in gaps:
+        total = sum(values, Decimal(0))
+        value = {"sum": total, "avg": total / len(values), "min": min(values), "max": max(values)}[op]
+        label += f": {_display(value, column)}"
+    elif op == "sum":
+        label += " · Sum"
+    return f"_{name} · {label} ({scope})_"
 
 
-def text_structured(block: dict) -> str:
+def text_structured(block: dict, *, full: bool = False) -> str:
     columns = [c for c in block.get("columns", []) if isinstance(c, dict)]
-    rows = [r for r in block.get("rows", []) if isinstance(r, dict)]
-    if not columns or not rows:
+    rows = block.get("rows", [])
+    ids = [column_id(c.get("id")) for c in columns]
+    if not columns or not rows or not all(ids) or len(set(ids)) != len(ids):
         return ""
+    aggregates = [a for a in block.get("aggregates") or [] if isinstance(a, dict) and a.get("op") in AGGREGATE_OPS]
+    targets = {column_id(a.get("column")) for a in aggregates}
+    amounts: dict[str, list[Amount]] = {cid: [] for cid in ids}
+    cells: list[list[str]] = []
+    for raw in rows:
+        row = raw if isinstance(raw, dict) else {}
+        nested = row.get("cells", {})
+        candidates: dict[str, list[object]] = {cid: [] for cid in ids}
+        conflicts = set()
+        if isinstance(raw, list):
+            for cid, item in zip(ids, raw, strict=False):
+                candidates[cid].append(item)
+        for source in (nested, row):
+            if not isinstance(source, dict):
+                for bucket in candidates.values():
+                    bucket.append({})
+                continue
+            for key, item in source.items():
+                if source is row and key == "cells":
+                    continue
+                owners = [cid for cid, col in zip(ids, columns, strict=True)
+                          if column_id(key) == cid or key == col.get("label")]
+                if len(owners) > 1:
+                    conflicts.update(owners)
+                for cid in owners:
+                    candidates[cid].append(item)
+        line = []
+        for cid, column in zip(ids, columns, strict=True):
+            if column.get("kind") in NUMERIC or cid in targets:
+                amount = "conflict" if cid in conflicts else _resolve(candidates[cid])
+                amounts[cid].append(amount)
+                line.append(_display(amount, column))
+            else:
+                line.append(_text_cell(row, column, candidates[cid]))
+        cells.append(line)
     names = [table_cell(c.get("label") or c.get("id")) for c in columns]
-    cells = [[structured_cell(row, column) for column in columns] for row in rows[:MAX_TABLE_ROWS]]
     caption = safe_text(block.get("caption") or block.get("title"))
-    lines = ([f"**{caption}**"] if caption else []) + md_table(names, cells)
-    if not info_is_a_column(block):  # a column named "info" holds a cell there, not details
-        lines += _row_details(rows[:MAX_TABLE_ROWS], columns[0])
-    if len(rows) > MAX_TABLE_ROWS:
-        lines.append(f"_({len(rows) - MAX_TABLE_ROWS} more rows)_")
-    for aggregate in block.get("aggregates") or []:
-        if not isinstance(aggregate, dict):
-            continue
-        cid = safe_text(aggregate.get("column"), 40)
-        if not cid:
-            continue
-        cells = [(r.get("cells") or {}).get(cid) for r in rows]
-        values = [(cell or {}).get("value") if isinstance(cell, dict) else None for cell in cells]
-        values = [v for v in values if isinstance(v, (int, float))]
-        if not values:
-            continue
-        raw_op = aggregate.get("op")
-        op = raw_op if isinstance(raw_op, str) else ""
-        value = {"sum": sum(values), "avg": sum(values) / len(values),
-                 "min": min(values), "max": max(values), "count": len(values)}.get(op)
-        if value is not None:
-            label = safe_text(aggregate.get("label"), 20) or str(op)
-            lines.append(f"_{label}: {fmt_num(value)}_")
+    shown = cells if full else cells[:MAX_TABLE_ROWS]
+    lines = ([f"**{caption}**"] if caption else []) + md_table(names, shown)
+    if not info_is_a_column(block):
+        for i, line in enumerate(shown):
+            if isinstance(rows[i], dict) and (details := info_words(rows[i])):
+                lines.append(f"  - {line[0] or f'Row {i + 1}'}: {details}")
+    if len(rows) > len(shown):
+        lines.append(f"_({len(rows) - len(shown)} more rows)_")
+    for aggregate in aggregates:
+        cid = column_id(aggregate.get("column"))
+        if cid in ids:
+            lines.append(_footer(columns[ids.index(cid)], amounts[cid], aggregate))
+        else:
+            lines.append("_Withheld (unknown column)_")
     return "\n".join(lines)
 
 
-def text_table(block: dict) -> str:
+def text_table(block: dict, *, full: bool = False) -> str:
     """The caption in bold, then a Markdown table of up to 12 rows and a note on how many were left out.
 
     rows may be cell lists or objects keyed by column name: {"A": 1, "B": 2.5} → "| 1 | 2.5 |". A cell written as
     null is a value nobody knows and prints a dash; a column an object row doesn't carry prints blank.
     """
     if is_structured(block):
-        return text_structured(block)
+        return text_structured(block, full=full)
     names, rows = block.get("columns"), block.get("rows")
     if not isinstance(names, list) or not names or not isinstance(rows, list) or not rows:
         return ""

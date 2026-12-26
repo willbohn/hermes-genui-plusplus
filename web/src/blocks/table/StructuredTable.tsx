@@ -19,25 +19,57 @@ import { RenderCapabilities } from "../../core/renderCapabilities";
 import { BlockActions, SENT_WORDS, type SendResult } from "../../host/actions";
 import { useInfo } from "../../core/info/useInfo";
 import { Icon } from "../../lib/Icon";
-import { formatNumber } from "../../lib/format";
-import { shownCell, wraps } from "./cells";
+import { shownAmount, shownCell, wraps } from "./cells";
 import { livePicks, pickedMessage, rowKey, rowMatches, selectedRows } from "./pick";
-import type { Aggregate, AggregateOp, StructuredRow, StructuredTable as TableBlock } from "./read";
+import type { Aggregate, Gap, TableColumn, StructuredRow, StructuredTable as TableBlock } from "./read";
 
 const PAGE = 10;
 
-function aggregateValue(rows: StructuredRow[], a: Aggregate): number | null {
-  const values = rows.map((r) => r.cells[a.column]?.value).filter((v): v is number => v !== undefined);
-  if (a.op === "count") return values.length;
-  if (!values.length) return null;
-  if (a.op === "sum") return values.reduce((s, v) => s + v, 0);
-  if (a.op === "avg") return values.reduce((s, v) => s + v, 0) / values.length;
-  if (a.op === "min") return Math.min(...values);
-  return Math.max(...values);
+/** Add the decimal digits together before converting back to a display number. In particular,
+ *  0.1 + 0.2 - 0.3 must not leave a tiny balance. Number strings may use scientific notation. */
+function decimalSum(values: number[]): number {
+  const parts = values.map(value => {
+    const [digits, exponent] = String(value).split("e");
+    const scale = (digits.split(".")[1]?.length ?? 0) - Number(exponent ?? 0);
+    return { units: BigInt(digits.replace(".", "")), scale };
+  });
+  const scale = Math.max(...parts.map(p => p.scale));
+  const units = parts.reduce((sum, p) => sum + p.units * 10n ** BigInt(scale - p.scale), 0n);
+  return Number(`${units}e${-scale}`);
 }
 
-function aggregateLabel(op: AggregateOp): string {
-  return { sum: "Total", avg: "Average", min: "Lowest", max: "Highest", count: "Count" }[op];
+/** Use all matches, not just the current page. A partial statistic must carry its coverage. */
+function footer(rows: StructuredRow[], column: TableColumn, a: Aggregate, query: string) {
+  const values: number[] = [];
+  const gaps = new Map<Gap, number>();
+  for (const row of rows) {
+    const cell = row.cells[column.id];
+    if (cell?.value !== undefined) values.push(cell.value);
+    else {
+      const reason = cell?.gap ?? "missing";
+      gaps.set(reason, (gaps.get(reason) ?? 0) + 1);
+    }
+  }
+  const count = values.length;
+  const withheld = !count || gaps.has("conflict");
+  let label = { sum: "Total", avg: "Average", min: "Minimum", max: "Maximum", count: "Count" }[a.op];
+  let scope = query ? `Filter “${query}”` : "All rows";
+  if (withheld || gaps.size) {
+    const reasons = [...gaps].map(([reason, n]) => `${n} ${reason}`).join(", ") || "no matches";
+    scope += `; ${count} of ${rows.length}, ${rows.length - count} omitted (${reasons})`;
+    const status = withheld ? "Withheld" : "Subtotal";
+    label = a.op === "sum" ? (withheld ? "Withheld · Sum" : status) : `${status} · ${label}`;
+  } else if (a.label !== column.label && a.label !== label) {
+    label = `${a.label} · ${label}`;
+  }
+  let result = "";
+  if (a.op === "count") result = `: ${count}`;
+  else if (!withheld) {
+    const sum = decimalSum(values);
+    const value = { sum, avg: sum / count, min: Math.min(...values), max: Math.max(...values) }[a.op];
+    result = `: ${shownAmount(value, column)}`;
+  }
+  return <><span className="hb-table-aggregate-label">{label}</span>{result} ({scope})</>;
 }
 
 /** What the button says: a process ("Select") while nothing is ticked, an action ("Send") once something is.
@@ -173,15 +205,13 @@ export function StructuredTable(table: TableBlock) {
           <tfoot>
             <tr>
               {interactive && <td className="hb-pick" />}
-              {columns.map((column, ci) => {
-                const a = aggregates.find((item) => item.column === column.id);
-                if (!a) return <td key={column.id} />;
-                const value = aggregateValue(filtered, a);
-                return <td key={column.id}>
-                  <span className="hb-table-aggregate-label">{ci === 0 ? a.label : aggregateLabel(a.op)}</span>
-                  {value !== null ? ` ${formatNumber(value)}` : ` ${shownCell(undefined, column)}`}
-                </td>;
-              })}
+              {columns.map(column => (
+                <td key={column.id}>
+                  {aggregates.filter(a => a.column === column.id).map((a, i) => (
+                    <div key={i}>{footer(filtered, column, a, searching ? query.trim() : "")}</div>
+                  ))}
+                </td>
+              ))}
             </tr>
           </tfoot>
         )}

@@ -580,8 +580,8 @@ function barAmount(value, max, unit) {
   if (max === 100 && !unit) return `${value}%`;
   const money = formatAmount(value, unit);
   if (money !== null) return `${money} / ${formatAmount(max, unit)}`;
-  const amount = `${formatNumber(value, { digits: 3 })} / ${formatNumber(max, { digits: 3 })}`;
-  return unit ? `${amount} ${unit}` : amount;
+  const amount2 = `${formatNumber(value, { digits: 3 })} / ${formatNumber(max, { digits: 3 })}`;
+  return unit ? `${amount2} ${unit}` : amount2;
 }
 function Bar({ label: label2, value, max, unit }) {
   const share = value === null ? 0 : Math.max(0, Math.min(1, value / max));
@@ -2065,13 +2065,13 @@ function smoothPath(pts) {
   }
   return d;
 }
-function spreadLabels(ys, gap2 = 14, bottom = Infinity) {
+function spreadLabels(ys, gap3 = 14, bottom = Infinity) {
   const order = ys.map((_, i) => i).sort((a, b) => ys[a] - ys[b]);
   const placed = order.map((i) => ys[i]);
-  for (let k = 1; k < placed.length; k++) placed[k] = Math.max(placed[k], placed[k - 1] + gap2);
+  for (let k = 1; k < placed.length; k++) placed[k] = Math.max(placed[k], placed[k - 1] + gap3);
   if (placed.length && placed[placed.length - 1] > bottom) {
     placed[placed.length - 1] = bottom;
-    for (let k = placed.length - 2; k >= 0; k--) placed[k] = Math.min(placed[k], placed[k + 1] - gap2);
+    for (let k = placed.length - 2; k >= 0; k--) placed[k] = Math.min(placed[k], placed[k + 1] - gap3);
   }
   const out = new Array(ys.length);
   order.forEach((i, k) => out[i] = placed[k]);
@@ -3727,7 +3727,7 @@ function Gauge({ spec }) {
     const tone4 = hit ? "var(--hb-good)" : "var(--hb-accent)";
     const where = (v) => g2.pt(g2.t(v));
     const scale = `${fmt(g2.min, spec.unit)} to ${fmt(g2.max, spec.unit)}`;
-    const gap2 = g2.value !== null && g2.target !== void 0 ? hit ? `${fmt(g2.value - g2.target, spec.unit)} past the target` : `${fmt(g2.target - g2.value, spec.unit)} short of the target` : void 0;
+    const gap3 = g2.value !== null && g2.target !== void 0 ? hit ? `${fmt(g2.value - g2.target, spec.unit)} past the target` : `${fmt(g2.target - g2.value, spec.unit)} short of the target` : void 0;
     const tips = [];
     if (g2.value !== null) {
       const [x, y] = where(g2.value);
@@ -3735,14 +3735,14 @@ function Gauge({ spec }) {
         { colour: tone4, name: "Value", value: fmt(g2.value, spec.unit) },
         ...g2.target !== void 0 ? [{ colour: "var(--hb-ink)", name: "Target", value: fmt(g2.target, spec.unit) }] : [],
         { colour: "var(--hb-line-strong)", name: "Scale", value: scale }
-      ], note: gap2 });
+      ], note: gap3 });
     }
     if (g2.target !== void 0) {
       const [x, y] = where(g2.target);
       tips.push({ x, y, title: "Target", rows: [
         { colour: "var(--hb-ink)", name: "Target", value: fmt(g2.target, spec.unit) },
         ...g2.value !== null ? [{ colour: tone4, name: "Value", value: fmt(g2.value, spec.unit) }] : []
-      ], note: gap2 });
+      ], note: gap3 });
     }
     const locate = (x, y) => {
       if (g2.target !== void 0) {
@@ -3814,8 +3814,8 @@ function Bullet({ spec }) {
       tip: (i) => {
         const r = b2.rows[i];
         if (!r) return null;
-        const gap2 = r.value !== null && r.target !== null ? r.hit ? `${fmt(r.value - r.target, unit)} past the target` : `${fmt(r.target - r.value, unit)} short of the target` : void 0;
-        return { x: r.x + Math.max(r.barW, 4), y: r.y + 4, title: r.label, note: gap2, rows: [
+        const gap3 = r.value !== null && r.target !== null ? r.hit ? `${fmt(r.value - r.target, unit)} past the target` : `${fmt(r.target - r.value, unit)} short of the target` : void 0;
+        return { x: r.x + Math.max(r.barW, 4), y: r.y + 4, title: r.label, note: gap3, rows: [
           { colour: r.hit ? "var(--hb-good)" : "var(--hb-accent)", name: spec.series[0]?.name ?? "Actual", value: r.value === null ? "\u2013" : fmt(r.value, unit) },
           ...r.target !== null ? [{ colour: "var(--hb-ink)", name: spec.series[1]?.name ?? "Target", value: fmt(r.target, unit) }] : []
         ] };
@@ -6215,7 +6215,10 @@ function isStructuredTable(block) {
 }
 function tableWords(block) {
   if (isStructuredTable(block)) {
-    const headers = block.columns.map((col) => col.label);
+    const headers = block.columns.map((col) => {
+      const unit = col.unit ?? (col.kind === "percent" ? "%" : "");
+      return unit ? `${col.label} (${unit})` : col.label;
+    });
     const numberFamily = /* @__PURE__ */ new Set(["number", "currency", "percent", "bar"]);
     const rows = block.rows.map((row) => block.columns.map((col) => {
       if (col.kind === "sources") return row.sources.map((s) => s.label).join(", ");
@@ -7044,10 +7047,16 @@ function wraps(text, kind = "text") {
 function shownCell(cell, column) {
   if (!cell) return "\u2013";
   if (cell.value === void 0) return cell.text;
-  if (column.kind === "currency") return formatAmount(cell.value, column.unit) ?? formatNumber(cell.value);
-  if (column.kind === "percent") return formatPercent(cell.value);
-  if (column.kind === "number" || column.kind === "bar") return formatNumber(cell.value);
+  if (["number", "currency", "percent", "bar"].includes(column.kind)) return shownAmount(cell.value, column);
   return cell.text;
+}
+function shownAmount(value, column) {
+  const unit = column.unit ?? (column.kind === "percent" ? "%" : "");
+  const n = Math.abs(value);
+  const digits = n && n < 1e-12 ? String(n) : unit.startsWith("\u20B9") ? formatIndian(n, 12) : formatNumber(n, { digits: 12 });
+  const sign = value < 0 ? "-" : "";
+  if (/^[$₹€£¥]/.test(unit)) return sign + unit[0] + digits + (unit.slice(1) === "Cr" ? " Cr" : unit.slice(1));
+  return sign + digits + (unit && unit !== "%" ? ` ${unit}` : unit);
 }
 function isChangeColumn(rows, column) {
   if (!isNumberColumn(rows, column) || !rows.some((r) => /^[-+−]/.test(r[column] ?? ""))) return false;
@@ -7365,17 +7374,53 @@ function readSentRows(value, table) {
 // src/blocks/table/StructuredTable.tsx
 import { Fragment as Fragment16, jsx as jsx50, jsxs as jsxs42 } from "react/jsx-runtime";
 var PAGE2 = 10;
-function aggregateValue(rows, a) {
-  const values = rows.map((r) => r.cells[a.column]?.value).filter((v) => v !== void 0);
-  if (a.op === "count") return values.length;
-  if (!values.length) return null;
-  if (a.op === "sum") return values.reduce((s, v) => s + v, 0);
-  if (a.op === "avg") return values.reduce((s, v) => s + v, 0) / values.length;
-  if (a.op === "min") return Math.min(...values);
-  return Math.max(...values);
+function decimalSum(values) {
+  const parts2 = values.map((value) => {
+    const [digits, exponent] = String(value).split("e");
+    const scale2 = (digits.split(".")[1]?.length ?? 0) - Number(exponent ?? 0);
+    return { units: BigInt(digits.replace(".", "")), scale: scale2 };
+  });
+  const scale = Math.max(...parts2.map((p) => p.scale));
+  const units = parts2.reduce((sum, p) => sum + p.units * 10n ** BigInt(scale - p.scale), 0n);
+  return Number(`${units}e${-scale}`);
 }
-function aggregateLabel(op) {
-  return { sum: "Total", avg: "Average", min: "Lowest", max: "Highest", count: "Count" }[op];
+function footer(rows, column, a, query) {
+  const values = [];
+  const gaps = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const cell = row.cells[column.id];
+    if (cell?.value !== void 0) values.push(cell.value);
+    else {
+      const reason = cell?.gap ?? "missing";
+      gaps.set(reason, (gaps.get(reason) ?? 0) + 1);
+    }
+  }
+  const count2 = values.length;
+  const withheld = !count2 || gaps.has("conflict");
+  let label2 = { sum: "Total", avg: "Average", min: "Minimum", max: "Maximum", count: "Count" }[a.op];
+  let scope = query ? `Filter \u201C${query}\u201D` : "All rows";
+  if (withheld || gaps.size) {
+    const reasons = [...gaps].map(([reason, n]) => `${n} ${reason}`).join(", ") || "no matches";
+    scope += `; ${count2} of ${rows.length}, ${rows.length - count2} omitted (${reasons})`;
+    const status3 = withheld ? "Withheld" : "Subtotal";
+    label2 = a.op === "sum" ? withheld ? "Withheld \xB7 Sum" : status3 : `${status3} \xB7 ${label2}`;
+  } else if (a.label !== column.label && a.label !== label2) {
+    label2 = `${a.label} \xB7 ${label2}`;
+  }
+  let result = "";
+  if (a.op === "count") result = `: ${count2}`;
+  else if (!withheld) {
+    const sum = decimalSum(values);
+    const value = { sum, avg: sum / count2, min: Math.min(...values), max: Math.max(...values) }[a.op];
+    result = `: ${shownAmount(value, column)}`;
+  }
+  return /* @__PURE__ */ jsxs42(Fragment16, { children: [
+    /* @__PURE__ */ jsx50("span", { className: "hb-table-aggregate-label", children: label2 }),
+    result,
+    " (",
+    scope,
+    ")"
+  ] });
 }
 function sendLabel(chosen) {
   return chosen ? "Send" : "Select";
@@ -7471,15 +7516,7 @@ function StructuredTable(table) {
       ] }),
       aggregates.length > 0 && /* @__PURE__ */ jsx50("tfoot", { children: /* @__PURE__ */ jsxs42("tr", { children: [
         interactive && /* @__PURE__ */ jsx50("td", { className: "hb-pick" }),
-        columns.map((column, ci) => {
-          const a = aggregates.find((item) => item.column === column.id);
-          if (!a) return /* @__PURE__ */ jsx50("td", {}, column.id);
-          const value = aggregateValue(filtered, a);
-          return /* @__PURE__ */ jsxs42("td", { children: [
-            /* @__PURE__ */ jsx50("span", { className: "hb-table-aggregate-label", children: ci === 0 ? a.label : aggregateLabel(a.op) }),
-            value !== null ? ` ${formatNumber(value)}` : ` ${shownCell(void 0, column)}`
-          ] }, column.id);
-        })
+        columns.map((column) => /* @__PURE__ */ jsx50("td", { children: aggregates.filter((a) => a.column === column.id).map((a, i) => /* @__PURE__ */ jsx50("div", { children: footer(filtered, column, a, searching ? query.trim() : "") }, i)) }, column.id))
       ] }) })
     ] }) }),
     (searching || pages > 1 || interactive) && /* @__PURE__ */ jsxs42("div", { className: "hb-table-tools", children: [
@@ -8239,15 +8276,15 @@ function readStructuredColumns(raw, here) {
   const used = /* @__PURE__ */ new Set();
   const columns = list.map((item, i) => {
     if (!isObject2(item)) return { id: `c${i}`, label: plain(item, 40) ?? `Column ${i + 1}`, kind: "text" };
-    const label2 = firstText([item.label, item.title, item.name], 40) ?? `Column ${i + 1}`;
-    let id = plain(item.id ?? item.key, 40)?.replace(/[^A-Za-z0-9_-]+/g, "-").toLowerCase() ?? `c${i}`;
+    const label2 = firstText([item.label, item.title, item.name, item.id], Infinity) ?? `Column ${i + 1}`;
+    let id = asColumnId(item.id ?? item.key) || `c${i}`;
     if (used.has(id)) id = `${id}-${i}`;
     used.add(id);
     const column = { id, label: label2, kind: KINDS2.find((k) => k === item.kind) ?? "text" };
     const align2 = ["left", "right", "center"].find((a) => a === item.align);
     const tone4 = TONES.find((t) => t === item.tone);
     const max = num(item.max);
-    const unit = plain(item.unit, 12);
+    const unit = plain(item.unit, Infinity);
     if (align2) column.align = align2;
     if (tone4) column.tone = tone4;
     if (max !== null && max > 0) column.max = max;
@@ -8274,70 +8311,102 @@ function readStructuredCell(raw, column) {
   const whole2 = plain(raw, Infinity);
   const text = whole2 && cutAtWord(whole2, CELL_MAX);
   if (!text) return null;
-  if (column.kind === "number" || column.kind === "currency" || column.kind === "percent" || column.kind === "bar") {
-    const n = Number(whole2.replace(/,/g, ""));
-    return isFinite(n) ? { text, value: n } : null;
-  }
   return { text };
 }
 function asColumnId(key) {
-  return key.replace(/[^A-Za-z0-9_-]+/g, "-").toLowerCase();
+  return typeof key === "string" ? key.trim().replace(/[^A-Za-z0-9_-]+/g, "-").toLowerCase() : "";
 }
-function keyAt(values, column) {
-  if (values[column.id] != null) return column.id;
-  if (values[column.label] != null) return column.label;
-  return Object.keys(values).find((key) => values[key] != null && asColumnId(key) === column.id);
+function amount(raw) {
+  if (typeof raw === "string") {
+    const match = /^[ \t\r\n]*([+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?)[ \t\r\n]*$/.exec(raw);
+    if (!match) return "unreadable";
+    const decimal = match[1].replaceAll(",", "");
+    const [whole2, fraction] = decimal.split(".");
+    if (Math.abs(Number(whole2)) === Number.MAX_SAFE_INTEGER && /[1-9]/.test(fraction ?? "")) return "unreadable";
+    raw = Number(decimal);
+  }
+  return typeof raw === "number" && Math.abs(raw) <= Number.MAX_SAFE_INTEGER ? raw : "unreadable";
+}
+function gap(reason) {
+  return { text: reason, gap: reason };
+}
+function numericCell(candidates, column) {
+  const amounts = /* @__PURE__ */ new Set();
+  let source;
+  for (const cell2 of candidates) {
+    const fields = isObject2(cell2) ? ["value", "number"].filter((k) => Object.hasOwn(cell2, k)).map((k) => cell2[k]) : [];
+    for (const raw of fields.length ? fields : [cell2]) {
+      if (raw === null) continue;
+      amounts.add(amount(raw));
+      source ??= cell2;
+    }
+  }
+  if (amounts.size > 1) return gap("conflict");
+  const [value] = amounts;
+  if (value === void 0) return gap(candidates.length ? "null" : "missing");
+  if (value === "unreadable") return gap(value);
+  const cell = readStructuredCell(source, column);
+  return { ...cell, text: cell?.text || String(value), value };
+}
+function readCells(row, columns, aggregates, sources) {
+  const cells = /* @__PURE__ */ Object.create(null);
+  const nested = isObject2(row) && Object.hasOwn(row, "cells") ? row.cells : {};
+  const entries2 = [
+    ...Object.entries(isObject2(nested) ? nested : {}),
+    ...Object.entries(isObject2(row) ? row : {}).filter(([key]) => key !== "cells")
+  ].map(([key, value]) => ({ value, owners: columns.filter((c) => asColumnId(key) === c.id || key === c.label) }));
+  columns.forEach((column, ci) => {
+    const matches = entries2.filter((entry2) => entry2.owners.includes(column));
+    const candidates = matches.map((entry2) => entry2.value);
+    if (Array.isArray(row) && ci < row.length) candidates.push(row[ci]);
+    const value = candidates.find((v) => v != null);
+    if (column.kind === "sources") {
+      sources.push(...readSources(Array.isArray(value) ? value : value ? [value] : []));
+    } else if (["number", "currency", "percent", "bar"].includes(column.kind) || aggregates.some((a) => a.column === column.id)) {
+      if (!isObject2(nested)) candidates.push({});
+      cells[column.id] = matches.some((m) => m.owners.length > 1) ? gap("conflict") : numericCell(candidates, column);
+    } else {
+      const cell = readStructuredCell(value, column);
+      if (cell) cells[column.id] = cell;
+    }
+  });
+  return cells;
 }
 function readAggregates(raw, columns, here) {
   if (!Array.isArray(raw)) return [];
   const aggregates = [];
-  raw.slice(0, 4).forEach((item, i) => {
-    const id = plain(isObject2(item) ? item.column ?? item.id : void 0, 40);
-    const column = columns.find((c) => c.id === id) ?? columns[i];
+  raw.slice(0, 4).forEach((item) => {
+    const id = asColumnId(isObject2(item) ? item.column : void 0);
+    const column = columns.find((c) => c.id === id);
     if (!column) {
       here.drop("aggregate points to an unknown column");
       return;
     }
-    const op = OPS2.find((o) => o === (isObject2(item) ? item.op : void 0)) ?? "sum";
-    const label2 = firstText([isObject2(item) ? item.label : void 0, column.label], 20) ?? op;
+    const op = OPS2.find((o) => o === (isObject2(item) ? item.op : void 0));
+    if (!op) return here.drop("unknown aggregate operation");
+    const label2 = firstText([isObject2(item) ? item.label : void 0, column.label], 40) ?? op;
     aggregates.push({ column: column.id, op, label: label2 });
   });
   return aggregates;
 }
 function readStructuredTable(raw, here, caption2, depth, readChild) {
-  const typedColumns = Array.isArray(raw.columns) && raw.columns.every((column) => isObject2(column) && plain(column.id, 40));
-  if (raw.interactive === true && !typedColumns) {
-    return here.drop("interactive needs a column object with an id for every column");
-  }
-  if (raw.interactive === true) {
-    const ids = raw.columns.map((column) => plain(column.id, 40));
-    if (new Set(ids).size !== ids.length) return here.drop("interactive needs a different id for every column");
+  const numeric = Array.isArray(raw.columns) && raw.columns.some((c) => isObject2(c) && ["number", "currency", "percent", "bar"].some((kind) => c.kind === kind));
+  if (raw.interactive === true || numeric || raw.aggregates?.length) {
+    const feature = raw.interactive === true ? "interactive" : "numeric table";
+    const ids = Array.isArray(raw.columns) ? raw.columns.map((c) => isObject2(c) && asColumnId(c.id)) : [];
+    if (!ids.every(Boolean)) return here.drop(`${feature} needs a column object with an id for every column`);
+    if (new Set(ids).size !== ids.length) return here.drop(`${feature} needs a different id for every column`);
   }
   const columns = readStructuredColumns(raw.columns, here.at("columns"));
   if (!columns.length) return here.drop("table needs columns");
   const rawRows = Array.isArray(raw.rows) ? raw.rows : [];
   const infoIsAColumn = columns.some((column) => column.id === "info");
+  const aggregates = readAggregates(raw.aggregates, columns, here.at("aggregates"));
   const rows = [];
   rawRows.slice(0, MAX_ROWS).forEach((row, ri) => {
-    const cells = {};
-    let hasCell = false;
     const sources = readSources(isObject2(row) ? row.sources ?? row.sourceIds : void 0);
-    columns.forEach((column, ci) => {
-      const values = isObject2(row) && isObject2(row.cells) ? row.cells : row;
-      const written = isObject2(values) ? values : null;
-      const key = written ? keyAt(written, column) : void 0;
-      const value = written && key !== void 0 ? written[key] : Array.isArray(values) ? values[ci] : void 0;
-      if (column.kind === "sources") {
-        sources.push(...readSources(Array.isArray(value) ? value : value ? [value] : []));
-        return;
-      }
-      const cell = readStructuredCell(value, column);
-      if (cell) {
-        cells[column.id] = cell;
-        hasCell = true;
-      }
-    });
-    if (hasCell || sources.length) {
+    const cells = readCells(row, columns, aggregates, sources);
+    if (Object.keys(cells).length || sources.length) {
       const details2 = readChild && !infoIsAColumn && readItemInfo(row, here.at("rows").at(ri), depth, readChild);
       rows.push({ cells, sources, ...details2 });
     }
@@ -8355,7 +8424,7 @@ function readStructuredTable(raw, here, caption2, depth, readChild) {
     interactive: raw.interactive === true,
     path: raw.interactive === true ? here.path : void 0,
     page: page !== null && page >= 1 && page <= 10 ? Math.floor(page) : 1,
-    aggregates: readAggregates(raw.aggregates, columns, here.at("aggregates"))
+    aggregates
   });
 }
 function readTable(raw, here, depth = 0, readChild) {
@@ -8476,7 +8545,7 @@ function isObject3(v) {
 function ident(v) {
   return typeof v === "string" && NAME2.test(v) ? v : void 0;
 }
-function gap(v) {
+function gap2(v) {
   return GAPS.includes(v) ? v : void 0;
 }
 function tone2(v) {
@@ -8679,7 +8748,7 @@ function readNode(raw, here, context) {
 function readBox2(raw, here, context, id) {
   if (!Array.isArray(raw.children)) return here.drop(`${raw.kind} needs a children list`);
   const children = readNodes(raw.children, here.at("children"), { ...context, depth: context.depth + 1 });
-  const box = { id, gap: gap(raw.gap), children };
+  const box = { id, gap: gap2(raw.gap), children };
   if (raw.kind === "grid") {
     const columns = num(raw.columns) ?? 2;
     if (!Number.isInteger(columns) || columns < 1 || columns > 4) return here.drop("a grid has 1 to 4 columns");
@@ -12266,7 +12335,7 @@ function Piles({ piles, amounts, start, per, most, playing, unit, label: label2 
     ] })
   ] });
 }
-function Pile({ k, name, amount, counts, startDots, tallest, playing, unit }) {
+function Pile({ k, name, amount: amount2, counts, startDots, tallest, playing, unit }) {
   const canvas = useRef20(null);
   const born = useRef20([]);
   const width = useWidth(canvas);
@@ -12275,7 +12344,7 @@ function Pile({ k, name, amount, counts, startDots, tallest, playing, unit }) {
   const cols = Math.max(20, Math.floor(width / DOT));
   const size = width / cols;
   const height = Math.ceil(tallest / cols) * size;
-  const shown = amount === null ? "\u2013" : fmt(amount, unit, { full: true });
+  const shown = amount2 === null ? "\u2013" : fmt(amount2, unit, { full: true });
   useEffect7(() => {
     const el = canvas.current;
     if (!el) return;
@@ -13367,7 +13436,7 @@ import {
 var TITLE_Y = 24;
 var INSET = 8;
 var clamp2 = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-function placePanel(anchor, board, panel, view, gap2 = 8, inset = INSET) {
+function placePanel(anchor, board, panel, view, gap3 = 8, inset = INSET) {
   const x0 = Math.max(board.left, view.left) + inset;
   const y0 = Math.max(board.top, view.top) + inset;
   const x1 = Math.min(board.left + board.width, view.left + view.width) - inset;
@@ -13379,7 +13448,7 @@ function placePanel(anchor, board, panel, view, gap2 = 8, inset = INSET) {
   const tryAt = (side, left, top) => fits(left, top) ? { side, left: left - board.left, top: top - board.top } : null;
   const sideTop = clamp2(cy - TITLE_Y, y0, y1 - h);
   const acrossLeft = clamp2(cx - w / 2, x0, x1 - w);
-  return tryAt("right", anchor.left + anchor.width + gap2, sideTop) ?? tryAt("left", anchor.left - gap2 - w, sideTop) ?? tryAt("below", acrossLeft, anchor.top + anchor.height + gap2) ?? tryAt("above", acrossLeft, anchor.top - gap2 - h);
+  return tryAt("right", anchor.left + anchor.width + gap3, sideTop) ?? tryAt("left", anchor.left - gap3 - w, sideTop) ?? tryAt("below", acrossLeft, anchor.top + anchor.height + gap3) ?? tryAt("above", acrossLeft, anchor.top - gap3 - h);
 }
 function panelWidth(info) {
   const facts = info.find(isFacts);
@@ -16878,7 +16947,7 @@ var images_default = `/* Photos */
 `;
 
 // src/blocks/table/table.css
-var table_default = "/* Tables */\n/* A table keeps its natural width (columns close together); the card hugs it. It scrolls inside the card: sideways\n   when wider than the chat, down past 520px with the header kept in view. */\n.hb-table-card { width: fit-content; max-width: 100%; padding: 4px 0 0; overflow: hidden; }\n.hb-table-caption { padding: 10px 16px 2px; }\n/* A structured table puts its caption in a real caption element, which would take its size from the table and so\n   from the Desktop rule that sets every table in a reply to the smaller tool size. It carries the grid size itself. */\n.hb-table-structured .hb-table-caption { font-size: calc(13 * var(--hb-px, 1px)); }\n.hb-table-scroll { max-height: 520px; overflow: auto; }\n.hb-table {\n  border-collapse: separate;\n  border-spacing: 0;\n  font-size: calc(13.5 * var(--hb-px, 1px));\n  line-height: calc(20 * var(--hb-px, 1px));\n  font-variant-numeric: tabular-nums;\n}\n/* With 3 or more columns, a narrow chat scrolls the table rather than squeezing every column. */\n.hb-table-wide { min-width: 420px; }\n/* The size sits on the cells, not only on the table: Desktop gives every <table> in a reply its own smaller\n   tool size (redesign.css, .aui-md table), which cells would otherwise inherit. */\n.hb-table th, .hb-table td {\n  font-size: calc(13.5 * var(--hb-px, 1px));\n  height: 36px;\n  padding: 8px 12px;\n  border: 0;\n  border-bottom: 1px solid var(--hb-line);\n  background: none;\n  text-align: left;\n  vertical-align: middle;\n  white-space: nowrap;\n}\n/* The header stays in view as the rows scroll; it is painted like the card so rows don't show through. */\n.hb-table th {\n  position: sticky;\n  top: 0;\n  z-index: 1;\n  height: 34px;\n  padding: 0;\n  border-bottom-color: var(--hb-line-strong);\n  background: linear-gradient(var(--hb-card), var(--hb-card)), var(--hb-surface);\n}\n.hb-table th button {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  width: 100%;\n  height: 34px;\n  padding: 0 12px;\n  border: 0;\n  background: none;\n  color: var(--hb-muted);\n  font: inherit;\n  font-size: calc(11.5 * var(--hb-px, 1px));\n  font-weight: 600;\n  letter-spacing: 0.04em;\n  text-transform: uppercase;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.hb-table th.hb-num button { justify-content: flex-end; }\n.hb-table .hb-first, .hb-table th.hb-first button { padding-left: 16px; }\n.hb-table td:last-child, .hb-table th:last-child button { padding-right: 16px; }\n.hb-table tbody tr:last-child td { border-bottom: 0; }\n.hb-table td.hb-first { font-weight: 600; }\n.hb-table td.hb-num { text-align: right; }\n.hb-table td.hb-wrap { min-width: 180px; white-space: normal; }\n/* Sorting: a faint \u2195 on the header under the pointer, \u2191 or \u2193 on the sorted one. */\n.hb-sort { opacity: 0; font-weight: 400; letter-spacing: 0; transition: opacity 0.12s var(--hb-ease-out); }\n.hb-table th:hover .hb-sort, .hb-table th button:focus-visible .hb-sort { opacity: 0.6; }\n.hb-table th.hb-sorted .hb-sort { opacity: 1; color: var(--hb-ink-2); }\n/* The best row: an accent edge on its first cell and a chip; the best column: an accent line under its header. */\n.hb-table tr.hb-best td.hb-first { box-shadow: inset 3px 0 0 var(--hb-accent); }\n.hb-table th.hb-best-col { box-shadow: inset 0 -2px 0 var(--hb-accent); }\n.hb-table .hb-chip { margin-left: 8px; vertical-align: 1px; padding: 0 7px; font-size: calc(11 * var(--hb-px, 1px)); line-height: calc(16 * var(--hb-px, 1px)); letter-spacing: 0; text-transform: none; }\n.hb-table th .hb-chip { margin-left: 4px; }\n/* Changes: green for a rise, orange for a fall, with a small bar growing from the middle. */\n.hb-table td.hb-up { color: var(--hb-good); }\n.hb-table td.hb-down { color: var(--hb-warn); }\n.hb-mini { display: inline-block; position: relative; width: 56px; height: 8px; margin-right: 8px; vertical-align: 0; }\n.hb-mini-zero { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 1px; background: var(--hb-line-strong); }\n.hb-mini-bar { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: currentColor; }\n.hb-table td.hb-table-empty { color: var(--hb-muted); font-weight: 400; text-align: center; }\n@media (prefers-reduced-motion: reduce) { .hb-sort { transition: none; } }\n.hb-section .hb-table-card { background: none; border: 0; }\n/* Structured tables: typed columns, local filter, pages, aggregates and source chips. */\n/* Wider than the chat (a phone), the table scrolls sideways inside its card instead of being cut off. */\n.hb-table-structured .hb-table-x { overflow-x: auto; overflow-y: hidden; }\n.hb-table-structured .hb-table-grid > tbody > tr > td.hb-wrap { overflow-wrap: anywhere; }\n.hb-table-structured .hb-table-grid { width: 100%; border-collapse: collapse; font-size: calc(13 * var(--hb-px, 1px)); }\n/* The cell size is set on the cells of the grid itself, not on every cell below the card: a plain table opened in\n   the details of a row is still a plain table and keeps its 13.5. */\n.hb-table-grid > :is(thead, tbody, tfoot) > tr > td { font-size: calc(13 * var(--hb-px, 1px)); }\n.hb-table-structured th, .hb-table-structured td { padding: 7px 10px; border-bottom: 1px solid var(--hb-line); text-align: left; vertical-align: top; }\n.hb-table-structured th { color: var(--hb-ink-2); font-size: calc(11.5 * var(--hb-px, 1px)); font-weight: 700; }\n.hb-table-structured .hb-align-right { text-align: right; font-variant-numeric: tabular-nums; }\n.hb-table-structured .hb-align-center { text-align: center; }\n.hb-table-structured tfoot td { color: var(--hb-ink-2); font-weight: 600; border-top: 1px solid var(--hb-line-strong); }\n.hb-table-aggregate-label { color: var(--hb-muted); font-size: calc(11 * var(--hb-px, 1px)); font-weight: 400; }\n.hb-table-sources { display: flex; flex-wrap: wrap; gap: 3px 8px; }\n.hb-table-sources a { color: var(--hb-accent-ink); text-decoration: underline; text-underline-offset: 2px; }\n.hb-table-source-hint { margin-left: 4px; color: var(--hb-muted); }\n.hb-table-bar { display: flex; align-items: center; gap: 6px; min-width: 90px; }\n.hb-table-bar-fill { display: block; flex: 1 1 auto; height: 6px; border-radius: 999px; background: var(--hb-accent); }\n.hb-table-bar-value { flex: none; font-variant-numeric: tabular-nums; }\n.hb-table-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; }\n.hb-table-tools input { min-width: 140px; max-width: 240px; padding: 5px 9px; border: 1px solid var(--hb-line-strong); border-radius: 8px; background: var(--hb-well); color: var(--hb-ink); font: inherit; font-size: calc(12 * var(--hb-px, 1px)); }\n.hb-table-tools input:focus-visible, .hb-table-pages button:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-table-pages { display: flex; align-items: center; gap: 8px; color: var(--hb-muted); font-size: calc(11.5 * var(--hb-px, 1px)); }\n.hb-table-pages button { min-width: 26px; min-height: 26px; border: 1px solid var(--hb-line-strong); border-radius: 8px; background: var(--hb-well); color: var(--hb-ink); cursor: pointer; }\n.hb-table-pages button:disabled { opacity: 0.4; cursor: default; }\n/* The interactive card hugs its table. Both rows below it fill the card without contributing a width of their\n   own, so the search field, the send pill and the page buttons wrap INSIDE the hug: opting in costs the tick\n   column, never the width of a control, and a narrow card grows taller instead of wider. Scoped to the card\n   that asked for ticks, so a plain structured table keeps #41's geometry exactly. */\n.hb-table-interactive .hb-table-tools { width: 0; min-width: 100%; }\n.hb-table-interactive .hb-table-tools input { flex: 1 1 140px; min-width: 0; }\n/* The tick column: one checkbox, vertically centred, with the full row still clickable through its label-free cell. */\n.hb-table-structured .hb-pick { width: 1%; padding-right: 0; vertical-align: middle; }\n.hb-table-structured .hb-pick input { width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: var(--hb-accent); }\n.hb-table-structured .hb-pick input:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-table-send { flex: none; }\n/* The word after a tap WRAPS: a card hugging a narrow table grows taller rather than ever cutting the recovery\n   instructions off, and it costs no width because it is pinned to the card it was given. The region is always\n   there (and always announced); empty, it takes no space at all. */\n.hb-table-status { width: 0; min-width: 100%; color: var(--hb-ink-2); font-size: calc(12 * var(--hb-px, 1px)); line-height: calc(17 * var(--hb-px, 1px));\n  white-space: normal; overflow-wrap: anywhere; }\n.hb-table-status:not(:empty) { padding: 4px 16px 10px; }\n/* A row with details: a tap on it opens them (not on its tick box or a link), in a row of their own under it. The\n   first column stays in view while the table scrolls sideways, painted like the sticky header (the card's colour on\n   the page's) so cells don't show through: the card's colour and a picked row's tint can both be see-through, and on\n   a phone a tapped row stays hovered. Its header sits over the headers that slide under it. */\n.hb-table-structured .hb-table-row-open { cursor: pointer; }\n.hb-table-structured .hb-table-row-open:hover > td { background: var(--hb-well); }\n.hb-table-structured .hb-table-sticky-first { position: sticky; left: 0; z-index: 1;\n  background: linear-gradient(var(--hb-card), var(--hb-card)), var(--hb-surface); }\n.hb-table-structured .hb-table-row-open:hover > td.hb-table-sticky-first {\n  background: linear-gradient(var(--hb-well), var(--hb-well)), linear-gradient(var(--hb-card), var(--hb-card)), var(--hb-surface); }\n.hb-table-structured th.hb-table-sticky-first { z-index: 2; }\n.hb-table-structured .hb-table-sticky-first .hb-info-mark { margin-inline-start: 6px; margin-block: -2px; }\n.hb-table-structured .hb-info-peek-row > td { padding: 0 8px 10px; border-bottom: 1px solid var(--hb-line); cursor: auto; }\n/* While a row's details are open, the card fills the board (a narrow table's details get the board's width, not the\n   table's) and is their size container: the details are as wide as the part of the table in view (100cqw) and stay put\n   at its left edge while a wide table scrolls sideways. */\n.hb-table-structured:has(.hb-info-peek-row) { width: 100%; container-type: inline-size; }\n.hb-table-structured .hb-info-peek-row .hb-info-peek { margin-top: 4px; white-space: normal; position: sticky; left: 8px;\n  box-sizing: border-box; width: calc(100cqw - 16px); }\n";
+var table_default = "/* Tables */\n/* A table keeps its natural width (columns close together); the card hugs it. It scrolls inside the card: sideways\n   when wider than the chat, down past 520px with the header kept in view. */\n.hb-table-card { width: fit-content; max-width: 100%; padding: 4px 0 0; overflow: hidden; }\n.hb-table-caption { padding: 10px 16px 2px; }\n/* A structured table puts its caption in a real caption element, which would take its size from the table and so\n   from the Desktop rule that sets every table in a reply to the smaller tool size. It carries the grid size itself. */\n.hb-table-structured .hb-table-caption { font-size: calc(13 * var(--hb-px, 1px)); }\n.hb-table-scroll { max-height: 520px; overflow: auto; }\n.hb-table {\n  border-collapse: separate;\n  border-spacing: 0;\n  font-size: calc(13.5 * var(--hb-px, 1px));\n  line-height: calc(20 * var(--hb-px, 1px));\n  font-variant-numeric: tabular-nums;\n}\n/* With 3 or more columns, a narrow chat scrolls the table rather than squeezing every column. */\n.hb-table-wide { min-width: 420px; }\n/* The size sits on the cells, not only on the table: Desktop gives every <table> in a reply its own smaller\n   tool size (redesign.css, .aui-md table), which cells would otherwise inherit. */\n.hb-table th, .hb-table td {\n  font-size: calc(13.5 * var(--hb-px, 1px));\n  height: 36px;\n  padding: 8px 12px;\n  border: 0;\n  border-bottom: 1px solid var(--hb-line);\n  background: none;\n  text-align: left;\n  vertical-align: middle;\n  white-space: nowrap;\n}\n/* The header stays in view as the rows scroll; it is painted like the card so rows don't show through. */\n.hb-table th {\n  position: sticky;\n  top: 0;\n  z-index: 1;\n  height: 34px;\n  padding: 0;\n  border-bottom-color: var(--hb-line-strong);\n  background: linear-gradient(var(--hb-card), var(--hb-card)), var(--hb-surface);\n}\n.hb-table th button {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  width: 100%;\n  height: 34px;\n  padding: 0 12px;\n  border: 0;\n  background: none;\n  color: var(--hb-muted);\n  font: inherit;\n  font-size: calc(11.5 * var(--hb-px, 1px));\n  font-weight: 600;\n  letter-spacing: 0.04em;\n  text-transform: uppercase;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.hb-table th.hb-num button { justify-content: flex-end; }\n.hb-table .hb-first, .hb-table th.hb-first button { padding-left: 16px; }\n.hb-table td:last-child, .hb-table th:last-child button { padding-right: 16px; }\n.hb-table tbody tr:last-child td { border-bottom: 0; }\n.hb-table td.hb-first { font-weight: 600; }\n.hb-table td.hb-num { text-align: right; }\n.hb-table td.hb-wrap { min-width: 180px; white-space: normal; }\n/* Sorting: a faint \u2195 on the header under the pointer, \u2191 or \u2193 on the sorted one. */\n.hb-sort { opacity: 0; font-weight: 400; letter-spacing: 0; transition: opacity 0.12s var(--hb-ease-out); }\n.hb-table th:hover .hb-sort, .hb-table th button:focus-visible .hb-sort { opacity: 0.6; }\n.hb-table th.hb-sorted .hb-sort { opacity: 1; color: var(--hb-ink-2); }\n/* The best row: an accent edge on its first cell and a chip; the best column: an accent line under its header. */\n.hb-table tr.hb-best td.hb-first { box-shadow: inset 3px 0 0 var(--hb-accent); }\n.hb-table th.hb-best-col { box-shadow: inset 0 -2px 0 var(--hb-accent); }\n.hb-table .hb-chip { margin-left: 8px; vertical-align: 1px; padding: 0 7px; font-size: calc(11 * var(--hb-px, 1px)); line-height: calc(16 * var(--hb-px, 1px)); letter-spacing: 0; text-transform: none; }\n.hb-table th .hb-chip { margin-left: 4px; }\n/* Changes: green for a rise, orange for a fall, with a small bar growing from the middle. */\n.hb-table td.hb-up { color: var(--hb-good); }\n.hb-table td.hb-down { color: var(--hb-warn); }\n.hb-mini { display: inline-block; position: relative; width: 56px; height: 8px; margin-right: 8px; vertical-align: 0; }\n.hb-mini-zero { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 1px; background: var(--hb-line-strong); }\n.hb-mini-bar { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: currentColor; }\n.hb-table td.hb-table-empty { color: var(--hb-muted); font-weight: 400; text-align: center; }\n@media (prefers-reduced-motion: reduce) { .hb-sort { transition: none; } }\n.hb-section .hb-table-card { background: none; border: 0; }\n/* Structured tables: typed columns, local filter, pages, aggregates and source chips. */\n/* Wider than the chat (a phone), the table scrolls sideways inside its card instead of being cut off. */\n.hb-table-structured .hb-table-x { overflow-x: auto; overflow-y: hidden; }\n.hb-table-structured .hb-table-grid > tbody > tr > td.hb-wrap { overflow-wrap: anywhere; }\n.hb-table-structured .hb-table-grid { width: 100%; border-collapse: collapse; font-size: calc(13 * var(--hb-px, 1px)); }\n/* The cell size is set on the cells of the grid itself, not on every cell below the card: a plain table opened in\n   the details of a row is still a plain table and keeps its 13.5. */\n.hb-table-grid > :is(thead, tbody, tfoot) > tr > td { font-size: calc(13 * var(--hb-px, 1px)); }\n.hb-table-structured th, .hb-table-structured td { padding: 7px 10px; border-bottom: 1px solid var(--hb-line); text-align: left; vertical-align: top; }\n.hb-table-structured th { color: var(--hb-ink-2); font-size: calc(11.5 * var(--hb-px, 1px)); font-weight: 700; }\n.hb-table-structured .hb-align-right { text-align: right; font-variant-numeric: tabular-nums; }\n.hb-table-structured .hb-align-center { text-align: center; }\n.hb-table-structured tfoot td { white-space: normal; overflow-wrap: anywhere; color: var(--hb-ink-2); font-weight: 600; border-top: 1px solid var(--hb-line-strong); }\n.hb-table-aggregate-label { color: var(--hb-muted); font-size: calc(11 * var(--hb-px, 1px)); font-weight: 400; }\n.hb-table-sources { display: flex; flex-wrap: wrap; gap: 3px 8px; }\n.hb-table-sources a { color: var(--hb-accent-ink); text-decoration: underline; text-underline-offset: 2px; }\n.hb-table-source-hint { margin-left: 4px; color: var(--hb-muted); }\n.hb-table-bar { display: flex; align-items: center; gap: 6px; min-width: 90px; }\n.hb-table-bar-fill { display: block; flex: 1 1 auto; height: 6px; border-radius: 999px; background: var(--hb-accent); }\n.hb-table-bar-value { flex: none; font-variant-numeric: tabular-nums; }\n.hb-table-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; }\n.hb-table-tools input { min-width: 140px; max-width: 240px; padding: 5px 9px; border: 1px solid var(--hb-line-strong); border-radius: 8px; background: var(--hb-well); color: var(--hb-ink); font: inherit; font-size: calc(12 * var(--hb-px, 1px)); }\n.hb-table-tools input:focus-visible, .hb-table-pages button:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-table-pages { display: flex; align-items: center; gap: 8px; color: var(--hb-muted); font-size: calc(11.5 * var(--hb-px, 1px)); }\n.hb-table-pages button { min-width: 26px; min-height: 26px; border: 1px solid var(--hb-line-strong); border-radius: 8px; background: var(--hb-well); color: var(--hb-ink); cursor: pointer; }\n.hb-table-pages button:disabled { opacity: 0.4; cursor: default; }\n/* The interactive card hugs its table. Both rows below it fill the card without contributing a width of their\n   own, so the search field, the send pill and the page buttons wrap INSIDE the hug: opting in costs the tick\n   column, never the width of a control, and a narrow card grows taller instead of wider. Scoped to the card\n   that asked for ticks, so a plain structured table keeps #41's geometry exactly. */\n.hb-table-interactive .hb-table-tools { width: 0; min-width: 100%; }\n.hb-table-interactive .hb-table-tools input { flex: 1 1 140px; min-width: 0; }\n/* The tick column: one checkbox, vertically centred, with the full row still clickable through its label-free cell. */\n.hb-table-structured .hb-pick { width: 1%; padding-right: 0; vertical-align: middle; }\n.hb-table-structured .hb-pick input { width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: var(--hb-accent); }\n.hb-table-structured .hb-pick input:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-table-send { flex: none; }\n/* The word after a tap WRAPS: a card hugging a narrow table grows taller rather than ever cutting the recovery\n   instructions off, and it costs no width because it is pinned to the card it was given. The region is always\n   there (and always announced); empty, it takes no space at all. */\n.hb-table-status { width: 0; min-width: 100%; color: var(--hb-ink-2); font-size: calc(12 * var(--hb-px, 1px)); line-height: calc(17 * var(--hb-px, 1px));\n  white-space: normal; overflow-wrap: anywhere; }\n.hb-table-status:not(:empty) { padding: 4px 16px 10px; }\n/* A row with details: a tap on it opens them (not on its tick box or a link), in a row of their own under it. The\n   first column stays in view while the table scrolls sideways, painted like the sticky header (the card's colour on\n   the page's) so cells don't show through: the card's colour and a picked row's tint can both be see-through, and on\n   a phone a tapped row stays hovered. Its header sits over the headers that slide under it. */\n.hb-table-structured .hb-table-row-open { cursor: pointer; }\n.hb-table-structured .hb-table-row-open:hover > td { background: var(--hb-well); }\n.hb-table-structured .hb-table-sticky-first { position: sticky; left: 0; z-index: 1;\n  background: linear-gradient(var(--hb-card), var(--hb-card)), var(--hb-surface); }\n.hb-table-structured .hb-table-row-open:hover > td.hb-table-sticky-first {\n  background: linear-gradient(var(--hb-well), var(--hb-well)), linear-gradient(var(--hb-card), var(--hb-card)), var(--hb-surface); }\n.hb-table-structured th.hb-table-sticky-first { z-index: 2; }\n.hb-table-structured .hb-table-sticky-first .hb-info-mark { margin-inline-start: 6px; margin-block: -2px; }\n.hb-table-structured .hb-info-peek-row > td { padding: 0 8px 10px; border-bottom: 1px solid var(--hb-line); cursor: auto; }\n/* While a row's details are open, the card fills the board (a narrow table's details get the board's width, not the\n   table's) and is their size container: the details are as wide as the part of the table in view (100cqw) and stay put\n   at its left edge while a wide table scrolls sideways. */\n.hb-table-structured:has(.hb-info-peek-row) { width: 100%; container-type: inline-size; }\n.hb-table-structured .hb-info-peek-row .hb-info-peek { margin-top: 4px; white-space: normal; position: sticky; left: 8px;\n  box-sizing: border-box; width: calc(100cqw - 16px); }\n";
 
 // src/blocks/list/list.css
 var list_default = `/* List */

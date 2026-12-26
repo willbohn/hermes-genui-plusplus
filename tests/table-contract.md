@@ -1,7 +1,7 @@
 # Structured table totals
 
 The [shared examples](fixtures/table.corpus.json) specify the expected answers for numeric columns in
-structured object rows. They do not describe a shipped fix. In `mixed`, `{"cells":{"spend":{"value":1200}}}`
+structured object rows. In `mixed`, `{"cells":{"spend":{"value":1200}}}`
 and `{"spend":1800}` are two rows. Both must appear under **Spend**. The total is **$3,000**, never $1,200.
 
 ## One amount per row and column
@@ -45,12 +45,25 @@ The same coverage warning applies to every partial statistic. For `filtered`, al
 (3 of 4, 1 null). East gives a $20 subtotal (2 of 3, 1 null), west gives a $10 total (1 of 1), and north has
 no matches. If a surface cannot show the qualification, withhold the amount.
 
+## What the downloads contain
+
+Markdown includes every structured row and the all-row statistics, even when chat previews only 12 rows.
+The CSV has one record per source row, in source order, without a computed footer. Units go in the header
+(`Spend ($)`), amounts stay unformatted, and gaps carry their reason. Spreadsheet safeguards still apply to
+signed numbers. JSON keeps the stored board, including the original inputs and aggregate definitions.
+A local search changes only the on-screen result, not any of these files.
+
+The browser uses JavaScript numbers, not arbitrary-precision accounting. Displayed amounts can round to
+12 decimal places. Keep the original JSON when exact decimal strings matter.
+
 ## Run the examples
 
-From the repository root with pytest installed:
+From the repository root with the [test dependencies](../CONTRIBUTING.md#checks) and Chromium installed:
 
 ```sh
 python -m pytest -c tests/pytest.ini --rootdir=tests tests/blocks/test_table_contract.py
+python -m pytest -c tests/pytest.ini --rootdir=tests tests/dashboard/test_plugin_api.py::test_table_totals_in_chat_and_downloads tests/test_export_chrome.py::TestBoardFiles::test_mixed_rows_in_the_three_downloads
+(cd web && npm test -- totals.test.tsx)
 ```
 
 The [test](blocks/test_table_contract.py) checks the raw examples against hand-written answers using decimal

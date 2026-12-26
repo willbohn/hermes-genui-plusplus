@@ -84,6 +84,15 @@ it("never substitutes a column by position or guesses between normalized ids", (
   }
 });
 
+it("checks bounds before rounding and cancels decimal adjustments", () => {
+  const { block } = corpus[0];
+  const rows = ["0.1", "0.2", "-0.3", "9007199254740991.1"].map(spend => ({ spend }));
+  const [table] = readBlocks([{ ...block, rows }]);
+  if (table?.type !== "table" || !("structured" in table)) throw Error("lost table");
+  const view = render(<StructuredTable {...table} />);
+  expect(view.container.querySelector("tfoot")?.textContent).toContain("Subtotal: $0 (All rows; 3 of 4");
+});
+
 it("names custom statistics and includes matches beyond the first page", () => {
   const { block } = corpus[0];
   const [table] = readBlocks([{ ...block, filterable: true, rows: Array(11).fill({ spend: 2 }),
