@@ -11,7 +11,7 @@ plugin.register({
   setInterval() {}, // No background polls after registration.
   async rest(path, init = {}) {
     const result = await window.requestPlugin(path, init.method ?? 'GET', init.body, init.sessionId);
-    if (init.method === 'PUT' && result.ok) window.saved = true;
+    if (init.method === 'PUT' && result.ok) window.saves = (window.saves ?? 0) + 1;
     return result;
   },
 });

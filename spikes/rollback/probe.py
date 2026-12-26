@@ -76,14 +76,18 @@ def exercise(browser: Browser, http: TestClient, addr: str, release: str, note: 
         retry = page.get_by_role("checkbox", name="Confirm retry")
         if evicted:
             assert ("GET", addr + "?version=1", "synthetic" if release == "0.5.0" else None) in requests, requests
-            expect(inspect).not_to_be_checked()
-            expect(retry).not_to_be_checked()
-        else:
+            expect(inspect).to_be_checked()
+            expect(retry).to_be_checked()
+        elif download_board is None:
             expect(inspect).to_be_checked()
         if download_board is not None:
+            expect(inspect).not_to_be_checked()
             expect(retry).not_to_be_checked()
+            inspect.click()
+            page.wait_for_function("window.saves === 1", timeout=5000)
+            expect(inspect).to_be_checked()
             retry.click()
-            page.wait_for_function("window.saved === true", timeout=5000)
+            page.wait_for_function("window.saves === 2", timeout=5000)
             assert ("PUT", addr + "/state", "synthetic" if release == "0.5.0" else None) in requests
             page.get_by_role("button", name="Export board").click()
             with page.expect_download() as download:
@@ -134,7 +138,7 @@ def run(release: str, cold: bool) -> None:
     api.assistant_memory.save_config(CONFIG, root)
     old_id = base.save([{"type": "text", "text": "Unrelated legacy board"}], root)
     board_id = reports.publish(root, GRAPH, BLOCKS)
-    base.save_state(board_id, {"1": [0]}, root)
+    assert not base.load_state(board_id, root)
     addr = f"/blocks/{board_id}"
     source = root.parent / "plusplus" / board_id / "1.json"
     live = root / f"{board_id}.json"
