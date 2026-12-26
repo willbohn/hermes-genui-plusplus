@@ -955,6 +955,18 @@ def test_details_outside_parent_summaries_are_still_exported() -> None:
         assert "Last" in report and tf.blocks_as_text([block]) == chat
 
 
+def test_saved_details_do_not_depend_on_the_parent_renderer_recognising_an_alias() -> None:
+    table = {"type": "table", "columns": ["ID"], "rows": [["saved"]]}
+    event = {"title": "Later", "start": "10:00", "info": [table]}
+    blocks = [{"type": "timeline", "groups": [{"items": [{"title": "First", "info": [table]}]},
+                                              {"stops": [event]}]},
+              {"type": "calendar", "date": "2026-11-12", "items": [event]}]
+    assert not importlib.import_module("hermes_genui.core.check").check_blocks(blocks)
+    for block, count in zip(blocks, (2, 1), strict=True):
+        report = tf.blocks_as_text([block], limit=None)
+        assert "Later" in report and report.count("| saved |") == count
+
+
 def test_download_renders_detail_tables_once_with_warnings() -> None:
     data = {"type": "table", "truncated": True, "columns": ["ID", "Note"],
             "rows": [[i, "saved fragment"] for i in range(1, 31)]}
