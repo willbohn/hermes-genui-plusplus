@@ -1,5 +1,9 @@
 # Dependency appendix output contract
 
+For schema 2, `dependency_appendix` preserves the finding, caveat, source, job IDs, labels and directed
+pairs without a visual. Use the separate [visual selector](visual-formats.md) for schema 2 dependency
+and series reports. The label-based key and paired visuals below apply to schema 1.
+
 `core.report_output.dependency_appendix(report)` takes the unmodified result of the [local reader](../spikes/rollback/README.md) and returns an in-memory `Appendix`. A warning or missing source stops output. The appendix covers the original finding and graph, **not** the checklist, editable note, or separate board table. It does not change chat, legacy downloads, or either client.
 
 Keep the original strings until the last step. Each format has its own rules.
