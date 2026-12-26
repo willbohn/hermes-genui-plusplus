@@ -24,6 +24,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   data alongside ordinary text. Older readers can use the text alone.
 - [Dependency boards](core/graph.md#decide-what-to-retry) show which jobs depend on a failed build.
   Desktop and standalone renderers distinguish cycles from shared dependencies and show the full source on request.
+- [Small multiples](core/graph.md#compare-service-delays) show service readings on shared scales with coverage
+  beside each plot. Missing readings leave gaps and prevent a ranking. Mixed units are rejected.
 - [Structured table examples](tests/table-contract.md) define when to show a total, label a subtotal or withhold
   the amount.
 

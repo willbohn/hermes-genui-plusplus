@@ -29,11 +29,23 @@ Pass this request to `show_blocks` using its existing array of open objects:
 
 Use one graph on a fresh board without other options. This is a request to publish the whole board,
 not a block to nest or mix with other types. Text-only calls return the equivalent directly without saving.
-The request isn't advertised in the model menu. The tool currently draws only `dependency`.
+The request isn't advertised in the model menu. The tool draws `dependency` and `small_multiples`.
 
 Both renderers show one row per prerequisite or leaf. Follow each arrow to a dependent, then find its
 row by ID. Multiple arrows to `ship` mean multiple requirements, not multiple releases. **Full graph data**
 opens the generated text and exact source JSON, even if drawing fails. The disclosure doesn't persist.
+
+## Compare service delays
+
+Check the API probes before prioritizing a fix. In the `multiples` [fixture](../tests/fixtures/graphs.json),
+API delay went from 0 to 60 ms and web delay went from 10 to 30 ms. But API reported only two of four
+scheduled readings. The finding withholds the ranking. Both plots span 0 to 60 ms, so the last web point
+sits halfway up its panel. No line crosses the two missing API readings.
+
+Pass the `multiples` object as `graph` in the same `show_blocks` request above. If you recover the API
+readings and its values are `[0, 10, 40, 60]`, the report names API as the largest first-to-last increase.
+That answers which service slowed down most, not whether the release caused it. The `mixedUnits` example
+fails before publication. Convert seconds to milliseconds before comparing.
 
 ## Publish from Python
 
@@ -58,8 +70,8 @@ with TemporaryDirectory() as home:
 ## Schema 2
 
 [project](graph.py) validates and generates the fallback together. Supply exactly `schema` (integer 2), `kind`,
-`finding`, `caveat`, `source` and the fields for that kind below. The producer owns the truth of the finding,
-qualifications and source attribution. They are the first three text blocks, not hover details or links.
+`caveat`, `source` and the fields below. Supply `finding` for dependency and series only. Small multiples
+compute the finding instead. The finding, qualifications and source are the first three visible text blocks.
 Do not supply a second copy of the fallback. The writer refuses unknown fields, kinds or versions before writing.
 
 - **dependency** requires nonempty `nodes` and `edges`. Each node has a stable, case-sensitive `id` matching
@@ -70,6 +82,14 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
   Optional `failed` names one known job by ID. Its downstream jobs are those reachable by following one
   or more arrows. Downstream does not mean a job ran or failed. A cycle label requires a path back to the
   same ID. Without `failed`, the original text stays unchanged and the drawing doesn't infer a failure.
+- **small_multiples** requires a `metric` label, boolean `comparable`, an ordered `schedule` of 2 to 12
+  distinct slot names and 2 to 12 `panels`. Each panel has a unique `service`, the same case-sensitive
+  `unit` and a `values` array with one number or `null` per slot. Use the [coverage helper's identifiers](coverage.md)
+  for services, slots and units, and the numeric limits below. Include all services and mark missing slots
+  explicitly. Slots are equally spaced, not elapsed time. All panels share the linear range of the observed
+  values and zero. An all-zero series on a zero-only scale sits in the middle. Each panel lists every reading.
+  Set `comparable` to true only for the same measure, window and conditions. Only a unique positive increase
+  with complete, comparable data can win. The producer owns labels, scope, qualifications and source attribution.
 - **series** requires one `unit` and nonempty `points`. A point has `at` (a real UTC instant in
   `YYYY-MM-DDTHH:MM:SSZ`, strictly increasing, no ties) and `value`. The instant identifies the sample.
   Hours range from `00` to `23`. Write midnight as `00:00:00Z` on the new date, never `24:00:00Z` on the old one.
@@ -82,14 +102,15 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
 Each generated line, including its prefix, must fit the legacy 300-character text limit. Use printable text
 with single internal spaces and no leading or trailing whitespace. The validator rejects formatting characters
 (asterisk, underscore, backtick, tilde, square and angle brackets, backslash, ampersand and pipe) rather than
-changing the text. Each node, edge or reading takes one more block, up to 40 blocks total. A short chat may
+changing the text. Small multiples group readings into lines. Other graphs use one line per node, edge or reading.
+The board limit is 40 blocks. A short chat may
 still end with a preview notice. The board and Markdown keep all lines. Extend the discriminated union and
 projection for a new kind, not the storage layout. Change schema for incompatible meanings or projections.
 
 ## Why two files
 
 [Legacy reopens](../spikes/rollback/README.md) showed that unknown blocks can disappear, history expires and
-checklist state can depend on a prior revision. Neither history nor state is a source archive. Both schema 2
+checklist state can depend on a prior revision. Neither history nor state is a source archive. All schema 2
 kinds use the existing `plugin-data/hermes-genui` namespace and create-only writer. No settings change.
 
 ```mermaid
@@ -142,5 +163,5 @@ a fresh address. If the source is invalid or missing, use a verified backup in i
 
 Run [the isolated checks](../tests/isolated-install.md) with `tests/core/test_graph.py` and
 `tests/test_standalone_graph.py` for migration failure, route parity and both shipped renderer entries.
-The [rollback check](../spikes/rollback/README.md) also reads the same dependency fixture in 0.5.0 and 0.4.1.
+The [rollback check](../spikes/rollback/README.md) also reads the dependency and service fixtures in 0.5.0 and 0.4.1.
 These are browser and API controls, not installed-client sign-off.
