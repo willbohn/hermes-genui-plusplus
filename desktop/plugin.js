@@ -8348,29 +8348,39 @@ function numericCell(candidates, column) {
   const cell = readStructuredCell(source, column);
   return { ...cell, text: cell?.text || String(value), value };
 }
-function readCells(row, columns, aggregates, sources) {
+function readCells(row, columns, labels2, aggregates) {
   const cells = /* @__PURE__ */ Object.create(null);
+  const metadata = isObject2(row) ? row.sources ?? row.sourceIds : void 0;
+  const sources = readSources(metadata);
   const nested = isObject2(row) && Object.hasOwn(row, "cells") ? row.cells : {};
   const entries2 = [
     ...Object.entries(isObject2(nested) ? nested : {}),
     ...Object.entries(isObject2(row) ? row : {}).filter(([key]) => key !== "cells")
-  ].map(([key, value]) => ({ value, owners: columns.filter((c) => asColumnId(key) === c.id || key === c.label) }));
+  ].map(([key, value]) => ({ value, owners: columns.filter((c, i) => asColumnId(key) === c.id || key === labels2[i]) }));
   columns.forEach((column, ci) => {
     const matches = entries2.filter((entry2) => entry2.owners.includes(column));
     const candidates = matches.map((entry2) => entry2.value);
     if (Array.isArray(row) && ci < row.length) candidates.push(row[ci]);
-    const value = candidates.find((v) => v != null);
     if (column.kind === "sources") {
-      sources.push(...readSources(Array.isArray(value) ? value : value ? [value] : []));
-    } else if (["number", "currency", "percent", "bar"].includes(column.kind) || aggregates.some((a) => a.column === column.id)) {
+      for (const value2 of candidates) {
+        if (Array.isArray(value2) && value2 === metadata) continue;
+        sources.push(...readSources(Array.isArray(value2) ? value2 : [value2]));
+      }
+      return;
+    }
+    const value = candidates.find((v) => v != null);
+    const numeric = ["number", "currency", "percent", "bar"].includes(column.kind);
+    if (numeric || aggregates.some((a) => a.column === column.id)) {
       if (!isObject2(nested)) candidates.push({});
-      cells[column.id] = matches.some((m) => m.owners.length > 1) ? gap("conflict") : numericCell(candidates, column);
+      const result = matches.some((m) => m.owners.length > 1) ? gap("conflict") : numericCell(candidates, column);
+      const display = !numeric && result.gap ? readStructuredCell(value, column) : null;
+      cells[column.id] = display ? { ...display, value: void 0, gap: result.gap } : result;
     } else {
       const cell = readStructuredCell(value, column);
       if (cell) cells[column.id] = cell;
     }
   });
-  return cells;
+  return { cells, sources };
 }
 function readAggregates(raw, columns, here) {
   if (!Array.isArray(raw)) return [];
@@ -8399,13 +8409,13 @@ function readStructuredTable(raw, here, caption2, depth, readChild) {
   }
   const columns = readStructuredColumns(raw.columns, here.at("columns"));
   if (!columns.length) return here.drop("table needs columns");
+  const labels2 = columns.map((_, i) => raw.columns[i]?.label);
   const rawRows = Array.isArray(raw.rows) ? raw.rows : [];
   const infoIsAColumn = columns.some((column) => column.id === "info");
   const aggregates = readAggregates(raw.aggregates, columns, here.at("aggregates"));
   const rows = [];
   rawRows.slice(0, MAX_ROWS).forEach((row, ri) => {
-    const sources = readSources(isObject2(row) ? row.sources ?? row.sourceIds : void 0);
-    const cells = readCells(row, columns, aggregates, sources);
+    const { cells, sources } = readCells(row, columns, labels2, aggregates);
     if (Object.keys(cells).length || sources.length) {
       const details2 = readChild && !infoIsAColumn && readItemInfo(row, here.at("rows").at(ri), depth, readChild);
       rows.push({ cells, sources, ...details2 });

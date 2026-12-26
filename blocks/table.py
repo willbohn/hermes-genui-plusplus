@@ -156,8 +156,17 @@ def _display(value: Amount, column: dict) -> str:
 def _text_cell(row: dict, column: dict, candidates: list[object]) -> str:
     cell = next((v for v in candidates if v is not None), None)
     if column.get("kind") == "sources":
-        sources = row.get("sources") or []
-        return ", ".join(table_cell(s.get("label") if isinstance(s, dict) else s) for s in sources)
+        metadata = row.get("sources")
+        if metadata is None:
+            metadata = row.get("sourceIds")
+        sources = list(metadata) if isinstance(metadata, list) else []
+        for value in candidates:
+            if isinstance(value, list) and value is metadata:
+                continue  # A column named sources can match the row's own list.
+            sources.extend(value if isinstance(value, list) else [value])
+        labels = (table_cell(s.get("label") or s.get("name") or s.get("title") if isinstance(s, dict) else s)
+                  for s in sources)
+        return ", ".join(label for label in labels if label)
     if isinstance(cell, dict):
         cell = next((cell[k] for k in ("text", "label", "value", "number") if cell.get(k) is not None), None)
     return table_cell(cell)
@@ -224,12 +233,14 @@ def text_structured(block: dict, *, full: bool = False) -> str:
                     candidates[cid].append(item)
         line = []
         for cid, column in zip(ids, columns, strict=True):
-            if column.get("kind") in NUMERIC or cid in targets:
+            numeric = column.get("kind") in NUMERIC
+            if numeric or cid in targets:
                 amount = "conflict" if cid in conflicts else _resolve(candidates[cid])
                 amounts[cid].append(amount)
-                line.append(_display(amount, column))
-            else:
-                line.append(_text_cell(row, column, candidates[cid]))
+                if numeric:
+                    line.append(_display(amount, column))
+                    continue
+            line.append(_text_cell(row, column, candidates[cid]))
         cells.append(line)
     names = [table_cell(c.get("label") or c.get("id")) for c in columns]
     caption = safe_text(block.get("caption") or block.get("title"))

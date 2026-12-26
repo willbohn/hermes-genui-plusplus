@@ -152,30 +152,41 @@ function numericCell(candidates: unknown[], column: TableColumn): TableCell {
 }
 
 /** A nested row can still carry other columns at top level. Only the outer `cells` is reserved. */
-function readCells(row: unknown, columns: TableColumn[], aggregates: Aggregate[], sources: TableSource[]) {
+function readCells(row: unknown, columns: TableColumn[], labels: unknown[], aggregates: Aggregate[]) {
   const cells: Record<string, TableCell> = Object.create(null);
+  const metadata = isObject(row) ? row.sources ?? row.sourceIds : undefined;
+  const sources = readSources(metadata);
   const nested = isObject(row) && Object.hasOwn(row, "cells") ? row.cells : {};
   const entries = [
     ...Object.entries(isObject(nested) ? nested : {}),
     ...Object.entries(isObject(row) ? row : {}).filter(([key]) => key !== "cells"),
-  ].map(([key, value]) => ({ value, owners: columns.filter(c => asColumnId(key) === c.id || key === c.label) }));
+  ].map(([key, value]) => ({ value, owners: columns.filter((c, i) => asColumnId(key) === c.id || key === labels[i]) }));
   columns.forEach((column, ci) => {
     const matches = entries.filter(entry => entry.owners.includes(column));
     const candidates = matches.map(entry => entry.value);
     if (Array.isArray(row) && ci < row.length) candidates.push(row[ci]);
-    const value = candidates.find(v => v != null);
     if (column.kind === "sources") {
-      sources.push(...readSources(Array.isArray(value) ? value : value ? [value] : []));
-    } else if (["number", "currency", "percent", "bar"].includes(column.kind)
-        || aggregates.some(a => a.column === column.id)) {
+      for (const value of candidates) {
+        // A column named sources may point back to the list already read from the row.
+        if (Array.isArray(value) && value === metadata) continue;
+        sources.push(...readSources(Array.isArray(value) ? value : [value]));
+      }
+      return;
+    }
+    const value = candidates.find(v => v != null);
+    const numeric = ["number", "currency", "percent", "bar"].includes(column.kind);
+    if (numeric || aggregates.some(a => a.column === column.id)) {
       if (!isObject(nested)) candidates.push({}); // malformed container, never an amount
-      cells[column.id] = matches.some(m => m.owners.length > 1) ? gap("conflict") : numericCell(candidates, column);
+      const result = matches.some(m => m.owners.length > 1) ? gap("conflict") : numericCell(candidates, column);
+      // A gap in the calculation doesn't make a shop name or link unreadable.
+      const display = !numeric && result.gap ? readStructuredCell(value, column) : null;
+      cells[column.id] = display ? { ...display, value: undefined, gap: result.gap } : result;
     } else {
       const cell = readStructuredCell(value, column);
       if (cell) cells[column.id] = cell;
     }
   });
-  return cells;
+  return { cells, sources };
 }
 
 function readAggregates(raw: unknown, columns: TableColumn[], here: Trail): Aggregate[] {
@@ -210,13 +221,14 @@ function readStructuredTable(
   }
   const columns = readStructuredColumns(raw.columns, here.at("columns"));
   if (!columns.length) return here.drop("table needs columns");
+  // Match the label as declared, before display trimming or fallback to a title.
+  const labels: unknown[] = columns.map((_, i) => raw.columns[i]?.label);
   const rawRows = Array.isArray(raw.rows) ? raw.rows : [];
   const infoIsAColumn = columns.some((column) => column.id === "info");
   const aggregates = readAggregates(raw.aggregates, columns, here.at("aggregates"));
   const rows: StructuredRow[] = [];
   rawRows.slice(0, MAX_ROWS).forEach((row: any, ri: number) => {
-    const sources = readSources(isObject(row) ? row.sources ?? row.sourceIds : undefined);
-    const cells = readCells(row, columns, aggregates, sources);
+    const { cells, sources } = readCells(row, columns, labels, aggregates);
     // Only a structured row takes details; a table drawn inside a widget has no reader to read them with, and a table
     // with a column named "info" has that column's cell under a row's `info`, not details.
     if (Object.keys(cells).length || sources.length) {

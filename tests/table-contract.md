@@ -10,7 +10,8 @@ and `{"spend":1800}` are two rows. Both must appear under **Spend**. The total i
   then lowercase it. `Net Spend` and `net-spend` refer to the same ID. Refuse missing or duplicate IDs
   after normalization. Withhold an aggregate for an unknown ID rather than choosing a column by position.
 - Check both the row and its `cells` object for each column. Match a key by normalized ID or exact,
-  case-sensitive label. If one key matches two columns, mark a conflict for both. Ignore unrelated keys.
+  case-sensitive label, including any leading or trailing spaces. Trimming a heading for display doesn't
+  change its key. If one key matches two columns, mark a conflict for both. Ignore unrelated keys.
   The outer `cells` key is the container, not a value. A malformed container counts as unreadable.
 - Read a scalar directly or use the object's `value` or `number`. Check both if present. `text` is for
   display, never a source of amounts. Keep the column label and unit. Don't infer units from strings.
@@ -34,6 +35,8 @@ Chat and full downloads use all source rows, even when a preview ends early. A f
 filter and uses every match across pages. A nonmatch isn't an omission. Clearing the filter restores the
 all-row result. `count` counts readable amounts, including zero. `omitted` counts the other rows in scope.
 Use `count` as the denominator for `avg`. Keep units for `sum`, `avg`, `min` and `max`, never for `count`.
+On a text column, the statistic still counts amounts, not names. For example, `East` and `West` remain
+visible in the table and files even though neither contributes an amount to the count.
 
 | Condition in scope | Status | What readers see |
 | --- | --- | --- |
@@ -51,6 +54,7 @@ Markdown includes every structured row and the all-row statistics, even when cha
 The CSV has one record per source row, in source order, without a computed footer. Units go in the header
 (`Spend ($)`), amounts stay unformatted, and gaps carry their reason. Spreadsheet safeguards still apply to
 signed numbers. JSON keeps the stored board, including the original inputs and aggregate definitions.
+A `sources` column lists the row's sources once, followed by any separate sources in the cell.
 A local search changes only the on-screen result, not any of these files.
 
 The browser uses JavaScript numbers, not arbitrary-precision accounting. Displayed amounts can round to
