@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { readBlocksNoted } from "../../core/readBlocks";
-import { CELL_MAX } from "./read";
 import { cellNumber, isNumberColumn, nextSort, sortedOrder } from "./sort";
 
 describe("table reader", () => {
@@ -218,18 +217,13 @@ describe("long cell text (#143)", () => {
     expect((nested.blocks[0] as any).rows[0].cells.note.text).toBe(sentence);
   });
 
-  it("cuts a cell longer than CELL_MAX between words and marks it with …", () => {
+  it("retains the original beyond the preview in all three row shapes", () => {
     const simple = (readBlocksNoted([{ type: "table", columns: ["Note"], rows: [[long]] }]).blocks[0] as any).rows[0][0];
     const typed = (readBlocksNoted([{ type: "table", columns: [{ id: "note", label: "Note" }], rows: [{ note: long }] }])
       .blocks[0] as any).rows[0].cells.note.text;
     const nested = (readBlocksNoted([{ type: "table", columns: [{ id: "note", label: "Note" }],
       rows: [{ cells: { note: { text: long } } }] }]).blocks[0] as any).rows[0].cells.note.text;
-    for (const cell of [simple, typed, nested]) {
-      expect(cell.length).toBeLessThanOrEqual(CELL_MAX);
-      expect(cell.endsWith("…")).toBe(true);
-      expect(long.startsWith(cell.slice(0, -1))).toBe(true);
-      expect(long[cell.length - 1]).toBe(" ");   // the cut lands between two words
-    }
+    expect([simple, typed, nested]).toEqual([long, long, long]);
   });
 
   it("still finds a highlight row by a first cell past 120 characters", () => {

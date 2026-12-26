@@ -192,6 +192,7 @@ export function tableFingerprint(
               cell.value ?? null,
               cell.url ?? null,
               cell.tone ?? null,
+              ...(cell.qualification ? [cell.qualification] : []),
             ]
           : null;
       }),

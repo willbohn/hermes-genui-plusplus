@@ -306,6 +306,12 @@ Say *"refresh it every morning at 8"*.
 
 Every board can open **full screen** and **export** its charts (PNG), tables (CSV) or the whole board (Markdown).
 
+**Long table cells (unreleased).** Open a collapsed section to see all rows. In a paged table, choose **Show all**
+to see all rows that match the current filter. Use **Expand** to read past the ellipsis or **Copy** to copy the
+saved text without expanding it. Tab to a button and press Enter or Space. If the browser refuses clipboard
+access, select the expanded text and copy it manually. An older snapshot can show only what it saved. A literal
+ellipsis in the snapshot doesn't prove there's more. Text-only chat and Markdown downloads still have separate limits.
+
 [Structured table totals](tests/table-contract.md) cover all rows unless you filter the board. A subtotal
 shows how many amounts were readable. Conflicting amounts prevent a total. Downloads ignore the local filter.
 CSV puts units in the header and keeps computed totals out of the data rows.
@@ -479,6 +485,7 @@ not a claim that Conduit or other dashboard apps already support it.
 | Refreshing a kept dashboard | Your **profile's model**: it gets the results of the recorded tool calls. |
 | Opening a standalone board page | The authenticated requesting client receives the stored current board and, for version one, saved state for the effective profile. No additional third-party request or model call is made by the page endpoint. Photos are hidden by default. |
 | Standalone photos (`?images=1`) | The requesting client loads the HTTPS photos referenced by the board directly, subject to its host's network safeguards. Photo providers may observe the client's IP address, requested URL and request timing. No new model call is made. |
+| Long table cells | **Copy** writes the entire saved cell text, including the part beyond the preview, to your clipboard. It never reads the clipboard. **Send** on an interactive table can now include that additional text for selected rows. |
 | Standalone host actions | The compatible host forwards authorized chat actions to the owning conversation and whole-state saves to the owning board. Existing chat/model privacy rules still apply. |
 
 **What stays local**, in your profile under `plugin-data/hermes-genui/`:

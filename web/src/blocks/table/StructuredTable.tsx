@@ -9,6 +9,7 @@
 // refresh that keeps the data (pick.ts has the whole rule). A table without that word draws exactly what it
 // drew before it existed.
 import { useContext, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { cutAtWord } from "../../core/fields";
 import { BoardPersistence } from "../../core/blockState";
 import { makeSentRows, readSentRows } from "./sentRows";
 import {
@@ -19,6 +20,8 @@ import { RenderCapabilities } from "../../core/renderCapabilities";
 import { BlockActions, SENT_WORDS, type SendResult } from "../../host/actions";
 import { useInfo } from "../../core/info/useInfo";
 import { Icon } from "../../lib/Icon";
+import { InDisclosure } from "../layout/Containers";
+import { LongCell, PREVIEW_LIMIT } from "./LongCell";
 import { shownAmount, shownCell, wraps } from "./cells";
 import { livePicks, pickedMessage, rowKey, rowMatches, selectedRows } from "./pick";
 import type { Aggregate, Gap, TableColumn, StructuredRow, StructuredTable as TableBlock } from "./read";
@@ -114,6 +117,8 @@ export function StructuredTable(table: TableBlock) {
   const previousIndices = new Set(previousRecord?.rows ?? []);
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(page);
+  const inDisclosure = useContext(InDisclosure);
+  const [all, setAll] = useState(inDisclosure);
   const [picked, setPicked] = useState<string[]>([]); // ticked rows, by their DATA (see pick.rowKey)
   // The last answer AND the message it answers: a word may only describe the selection on screen right now, so a
   // choice that changed while the host was thinking can never be labelled with the old message's result.
@@ -136,7 +141,7 @@ export function StructuredTable(table: TableBlock) {
   }, [rows, columns, query, searching]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   const current = Math.min(at, pages);
-  const slice = filtered.slice((current - 1) * PAGE, current * PAGE);
+  const slice = all ? filtered : filtered.slice((current - 1) * PAGE, current * PAGE);
   // React keys follow the ROW'S DATA, not its seat: a refresh that reorders rows keeps each row's DOM node, and any
   // focus inside it, with its own data, so Space still ticks the row the reader had focused. Identical rows are told
   // apart by how many copies came before them, since equal data is one selection but two rows on screen.
@@ -161,6 +166,9 @@ export function StructuredTable(table: TableBlock) {
     <div className={`hb-card hb-table-card hb-table hb-table-structured${interactive ? " hb-table-interactive" : ""}`}>
       {/* Wider than the chat (a phone), the table scrolls sideways in here; a row's open details fit the part in view
           (table.css). */}
+      {pages > 1 && <button className="hb-table-scope" type="button" aria-expanded={all} onClick={() => setAll(!all)}>
+        {all ? `Show ${PAGE} per page` : `Show all ${filtered.length}${query.trim() ? " matching" : ""} rows`}
+      </button>}
       <div className="hb-table-x">
       <table className="hb-table-grid">
         {caption && <caption className="hb-table-caption">{caption}</caption>}
@@ -171,9 +179,9 @@ export function StructuredTable(table: TableBlock) {
           </tr>
         </thead>
         <tbody>
-          {slice.map((row, i) => {
+          {slice.map((row) => {
             const key = rowKey(row, columns);
-            const first = columns[0] ? shownCell(row.cells[columns[0].id], columns[0]) : "";
+            const first = columns[0] ? cutAtWord(shownCell(row.cells[columns[0].id], columns[0]), PREVIEW_LIMIT) : "";
             return (
               <TableRow
                 key={rowKeys.get(row) ?? rowKey(row, columns)}
@@ -188,7 +196,7 @@ export function StructuredTable(table: TableBlock) {
                 pick={interactive ? {
                   checked: picked.includes(key),
                   onChange: () => setPicked((p) => (p.includes(key) ? p.filter((x) => x !== key) : [...p, key])),
-                  label: `Select row ${first || `#${(current - 1) * PAGE + i + 1}`}`,
+                  label: `Select row ${first || `#${rows.indexOf(row) + 1}`}`,
                 } : null}
               />
             );
@@ -217,7 +225,7 @@ export function StructuredTable(table: TableBlock) {
         )}
       </table>
       </div>
-      {(searching || pages > 1 || interactive) && (
+      {(searching || (!all && pages > 1)) && (
         <div className="hb-table-tools">
           {searching && <input type="search" value={query} placeholder="Filter rows" aria-label="Filter rows"
             onChange={(e) => { setQuery(e.target.value); setAt(1); }} />}
@@ -280,7 +288,7 @@ export function StructuredTable(table: TableBlock) {
               <Icon name="spark" size={14} stroke={2.2} /><span className="hb-pill-label">{sendLabel(chosen.length)}</span>
             </button>
           )}
-          {pages > 1 && <div className="hb-table-pages">
+          {!all && pages > 1 && <div className="hb-table-pages">
             <button type="button" disabled={current === 1} onClick={() => setAt(Math.max(1, current - 1))} aria-label="Previous page">‹</button>
             <span>Page {current} of {pages}</span>
             <button type="button" disabled={current === pages} onClick={() => setAt(Math.min(pages, current + 1))} aria-label="Next page">›</button>
@@ -317,9 +325,10 @@ function TableRow({ row, rows, columns, id, first, span, sticky, pick, previousl
   sticky: boolean; pick: RowPick | null; previouslySent: boolean;
 }) {
   const { externalResources } = useContext(RenderCapabilities);
+  const rowNumber = rows.indexOf(row) + 1;
   const details = useInfo({ info: row.info, title: row.infoTitle ?? first, id });
   const tap = (e: MouseEvent) => {
-    if ((e.target as Element).closest("a, button, input, .hb-pick")) return;
+    if ((e.target as Element).closest("a, button, input, .hb-pick, .hb-long-cell")) return;
     details.open();
   };
   return (
@@ -330,31 +339,42 @@ function TableRow({ row, rows, columns, id, first, span, sticky, pick, previousl
             <input type="checkbox" checked={pick.checked} onChange={pick.onChange} aria-label={pick.label} />
           </td>
         )}
-        {columns.map((column, ci) => (
-          <td key={column.id} className={cellClass(
-            column.align, sticky && ci === 0, wraps(row.cells[column.id]?.text ?? "", column.kind),
+        {columns.map((column, ci) => {
+          const cell = row.cells[column.id];
+          const original = cell?.qualification ?? cell?.text;
+          return <td key={column.id} className={cellClass(
+            column.align, sticky && ci === 0, wraps(cell?.text ?? "", column.kind),
           )}>
             {column.kind === "sources" ? (
               <span className="hb-table-sources">
-                {row.sources.length ? row.sources.map((s, si) => externalResources && s.url ? (
+                {row.sources.length ? row.sources.map((s, si) => s.label.length > PREVIEW_LIMIT ? (
+                  <LongCell key={si} text={s.label} href={externalResources ? s.url : undefined}
+                    location={`row ${rowNumber}, ${column.label}, source ${si + 1}`} />
+                ) : externalResources && s.url ? (
                   <a key={si} href={s.url} target="_blank" rel="noreferrer">{s.label}</a>
                 ) : <span key={si}>{s.label}</span>
                 ) : <span className="hb-table-empty">{shownCell(undefined, column)}</span>}
               </span>
+            ) : original && original.length > PREVIEW_LIMIT ? (
+              <>
+                {shownCell(cell, column) !== original && <span>{shownCell(cell, column)}</span>}
+                <LongCell text={original} location={`row ${rowNumber}, ${column.label}`}
+                  href={externalResources && column.kind === "link" ? cell.url : undefined} />
+              </>
             ) : column.kind === "bar" ? (
               <span className="hb-table-bar">
                 <span className="hb-table-bar-fill"
-                  style={{ width: `${Math.min(100, Math.max(0, ((row.cells[column.id]?.value ?? 0) / (column.max ?? Math.max(1, ...rows.map((r) => r.cells[column.id]?.value ?? 0)))) * 100))}%` }} />
-                <span className="hb-table-bar-value">{shownCell(row.cells[column.id], column)}</span>
+                  style={{ width: `${Math.min(100, Math.max(0, ((cell?.value ?? 0) / (column.max ?? Math.max(1, ...rows.map((r) => r.cells[column.id]?.value ?? 0)))) * 100))}%` }} />
+                <span className="hb-table-bar-value">{shownCell(cell, column)}</span>
               </span>
             ) : column.kind === "badge" ? (
-              <span className={`hb-chip hb-chip-${row.cells[column.id]?.tone ?? column.tone ?? "plain"}`}>
-                {shownCell(row.cells[column.id], column)}
+              <span className={`hb-chip hb-chip-${cell?.tone ?? column.tone ?? "plain"}`}>
+                {shownCell(cell, column)}
               </span>
-            ) : column.kind === "link" && externalResources && row.cells[column.id]?.url ? (
-              <a href={row.cells[column.id].url} target="_blank" rel="noreferrer">{shownCell(row.cells[column.id], column)}</a>
+            ) : column.kind === "link" && externalResources && cell?.url ? (
+              <a href={cell.url} target="_blank" rel="noreferrer">{shownCell(cell, column)}</a>
             ) : (
-              <span>{shownCell(row.cells[column.id], column)}</span>
+              <span>{shownCell(cell, column)}</span>
             )}
             {ci === 0 && previouslySent && (
               <span
@@ -370,8 +390,8 @@ function TableRow({ row, rows, columns, id, first, span, sticky, pick, previousl
               <span className="hb-table-source-hint" aria-label={`Sources: ${row.sources.map((s) => s.label).join(", ")}`}>•</span>
             )}
             {ci === 0 && details.mark}
-          </td>
-        ))}
+          </td>;
+        })}
       </tr>
       {details.peek && <tr className="hb-info-peek-row"><td colSpan={span}>{details.peek}</td></tr>}
     </>

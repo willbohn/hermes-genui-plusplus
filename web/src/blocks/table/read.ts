@@ -1,4 +1,4 @@
-import { clean, cutAtWord, firstList, firstText, firstWords, keepFirst, num, str, textOrNumber, type Trail } from "../../core/fields";
+import { clean, firstList, firstText, keepFirst, num, str, textOrNumber, type Trail } from "../../core/fields";
 import { readItemInfo } from "../../core/info/read";
 import type { ItemInfo } from "../../core/info/types";
 import type { ReadChild } from "../../core/types";
@@ -12,7 +12,7 @@ export type TableColumn = {
   tone?: "accent" | "good" | "warn" | "neutral"; max?: number; unit?: string;
 };
 export type Gap = "null" | "missing" | "conflict" | "unreadable";
-export type TableCell = { text: string; gap?: Gap; value?: number; url?: string; tone?: "accent" | "good" | "warn" | "neutral" };
+export type TableCell = { text: string; gap?: Gap; qualification?: string; value?: number; url?: string; tone?: "accent" | "good" | "warn" | "neutral" };
 export type TableSource = { label: string; url?: string };
 export type StructuredRow = { cells: Record<string, TableCell>; sources: TableSource[] } & ItemInfo;
 export type AggregateOp = "sum" | "avg" | "min" | "max" | "count";
@@ -30,9 +30,12 @@ export type TableBlock = LegacyTable | StructuredTable;
 
 const MAX_COLUMNS = 8;
 const MAX_ROWS = 30;
-/** A cell keeps up to this many characters and wraps. A longer one is cut between words and ends in "…", so a reader
- *  can see text is missing; it used to stop at 120 characters mid-word with no mark (#143). */
-export const CELL_MAX = 500;
+
+// Keep the selected string verbatim. Trimming here would change what gets copied.
+function cellString(...values: unknown[]): string | undefined {
+  return values.find((v): v is string => typeof v === "string" && !!v.trim());
+}
+
 const KINDS: TableColumnKind[] = ["text", "number", "currency", "percent", "date", "badge", "link", "bar", "sources"];
 const OPS: AggregateOp[] = ["sum", "avg", "min", "max", "count"];
 const TONES = ["accent", "good", "warn", "neutral"];
@@ -48,7 +51,7 @@ function plain(v: unknown, max: number): string | undefined {
 }
 
 function safeUrl(v: unknown): string | undefined {
-  const s = plain(v, 500);
+  const s = plain(v, Infinity);
   return s && /^https?:\/\/[^\s<>]+$/i.test(s) ? s : undefined;
 }
 
@@ -56,7 +59,7 @@ function readSources(raw: unknown): TableSource[] {
   if (!Array.isArray(raw)) return [];
   const sources: TableSource[] = [];
   for (const item of raw.slice(0, 4)) {
-    const label = isObject(item) ? firstText([item.label, item.name, item.title], 40) : plain(item, 40);
+    const label = isObject(item) ? cellString(item.label, item.name, item.title) : cellString(item);
     if (!label) continue;
     const source: TableSource = { label };
     const url = safeUrl(isObject(item) ? item.url : undefined);
@@ -93,7 +96,7 @@ function readStructuredColumns(raw: unknown, here: Trail): TableColumn[] {
 function readStructuredCell(raw: unknown, column: TableColumn): TableCell | null {
   if (isObject(raw)) {
     const value = num(raw.value ?? raw.number);
-    const text = firstWords([raw.text, raw.label, raw.value], CELL_MAX) ?? "";
+    const text = cellString(raw.text, raw.label, raw.value, raw.number) ?? "";
     const cell: TableCell = { text };
     if (value !== null) cell.value = value;
     const url = safeUrl(raw.url ?? raw.href);
@@ -104,8 +107,7 @@ function readStructuredCell(raw: unknown, column: TableColumn): TableCell | null
   }
   if (column.kind === "sources") return null;
   if (typeof raw === "number") return { text: String(raw), value: raw };
-  const whole = plain(raw, Infinity);
-  const text = whole && cutAtWord(whole, CELL_MAX);
+  const text = cellString(raw);
   if (!text) return null;
   return { text };
 }
@@ -178,6 +180,12 @@ function readCells(row: unknown, columns: TableColumn[], labels: unknown[], aggr
     if (numeric || aggregates.some(a => a.column === column.id)) {
       if (!isObject(nested)) candidates.push({}); // malformed container, never an amount
       const result = matches.some(m => m.owners.length > 1) ? gap("conflict") : numericCell(candidates, column);
+      // Keep the gap as the amount for totals, CSV and sends. Its explanation is separate evidence.
+      if (numeric && result.gap) {
+        const qualification = isObject(value) ? cellString(value.text, value.label, value.value, value.number) : cellString(value);
+        cells[column.id] = qualification ? { ...result, qualification } : result;
+        return;
+      }
       // A gap in the calculation doesn't make a shop name or link unreadable.
       const display = !numeric && result.gap ? readStructuredCell(value, column) : null;
       cells[column.id] = display ? { ...display, value: undefined, gap: result.gap } : result;
@@ -341,8 +349,7 @@ function cellText(v: unknown): string {
   if (v === null) return "–";
   if (v === true) return "Yes";
   if (v === false) return "No";
-  const text = textOrNumber(v, Infinity);
-  return text === undefined ? "" : cutAtWord(text, CELL_MAX);
+  return typeof v === "string" ? v : textOrNumber(v, Infinity) ?? "";
 }
 
 /** {row: 0} / {column: 2} / 0 / "Pixel 10a" → which row or column to tint, if it exists. */

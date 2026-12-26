@@ -6,6 +6,7 @@
 // guide's facts: "columns": ["", ""]) draws no header row: an empty strip of sort buttons says nothing.
 import { useState } from "react";
 import type { LegacyTable, TableBlock } from "./read";
+import { LongCell, PREVIEW_LIMIT } from "./LongCell";
 import { StructuredTable } from "./StructuredTable";
 import { bigNumber, changeOf, isChangeColumn, miniBar, wraps } from "./cells";
 import { cellNumber, isNumberColumn, nextSort, sortedOrder, type SortState } from "./sort";
@@ -57,13 +58,15 @@ export function Table(props: TableBlock) {
             {order.map((r) => (
               <tr key={r} className={r === bestRow ? "hb-best" : undefined}>
                 {rows[r].map((cell, c) => {
-                  const big = bigNumber(cell);
+                  const long = cell.length > PREVIEW_LIMIT;
+                  const big = long ? null : bigNumber(cell);
                   const direction = change[c] ? changeOf(cell) : null;
                   const bar = change[c] && withBars ? cellNumber(cell) : null;  // no bar where the value is unknown
                   return (
                     <td key={c} className={cellClass(c, cell, direction ? `hb-${direction}` : "")} title={big?.full}>
                       {bar !== null && <MiniBar value={bar} largest={largest[c]} />}
-                      {big ? big.short : <InlineText text={cell} />}
+                      {long ? <LongCell key={cell} text={cell} location={`row ${r + 1}, ${columns[c] || `column ${c + 1}`}`} />
+                        : big ? big.short : <InlineText text={cell} />}
                       {c === 0 && r === bestRow && <span className="hb-chip hb-chip-soft">Best</span>}
                     </td>
                   );

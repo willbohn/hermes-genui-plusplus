@@ -29,6 +29,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - When a dependency report's note changes before sharing, the local publisher can now save both revisions.
   The original native renderers then restore checklist ticks even after those revisions expire. This does not
   repair older boards with missing history.
+- Long table cells keep their saved text instead of stopping at the 500-unit preview. Expand or copy a cell
+  with the keyboard. Open a collapsed section to see every row, or show all matching rows on a paged table.
 
 ## 0.5.0 — details behind every item, and many more charts
 
