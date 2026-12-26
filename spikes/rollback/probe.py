@@ -47,7 +47,7 @@ def module(name: str, path: Path) -> ModuleType:
 def worktree() -> ModuleType:
     module("fork", REPO / "__init__.py")
     reports = importlib.import_module("fork.core.dependency_report")
-    assert Path(reports.__file__).resolve() == REPO / "core/dependency_report.py"
+    assert reports.__file__ and Path(reports.__file__).resolve() == REPO / "core/dependency_report.py"
     assert Path(reports.store.__file__).resolve() == REPO / "core/store.py"
     return reports
 
@@ -108,6 +108,8 @@ def exercise(browser: Browser, http: TestClient, addr: str, release: str, note: 
             expect(page.get_by_role("checkbox", checked=True)).to_have_count(0)
         else:
             visible_ticks = action not in ("lost", "reordered")
+            expect(inspect).to_be_visible()
+            expect(retry).to_be_visible()
             expect(inspect).to_be_checked(checked=visible_ticks and action != "unticked")
             expect(retry).to_be_checked(checked=visible_ticks)
         if action == "untick":
@@ -183,7 +185,8 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
     app = FastAPI()
     app.include_router(api.router)
     with TestClient(app) as http, sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
+        executable = None if "PLAYWRIGHT_BROWSERS_PATH" in os.environ else shutil.which("chromium")
+        browser = playwright.chromium.launch(executable_path=executable, chromium_sandbox=True)
         print(f"GenUI {release}, Chromium {browser.version}, cold={cold}, reviewed={reviewed}", flush=True)
         note = REVIEW if reviewed else "Initial note"
         if reviewed:
@@ -199,8 +202,9 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
         key, = clicked
         assert (key.startswith("k:") if reviewed else key == "1") and clicked == {key: [0, 1]}
         print("  PASS fallback, two checkbox PUTs, JSON download, unchanged board bytes", clicked)
+        snapshot = api._pkg_module("core.board_page_snapshot").read_snapshot if release == "0.5.0" else None
         if release == "0.5.0":
-            snapshot = api._pkg_module("core.board_page_snapshot").read_snapshot
+            assert snapshot is not None
             assert snapshot(board_id, root=root).state == ({} if reviewed else clicked)
             assert http.get(addr + "/page?version=1").status_code == 409
 
@@ -227,6 +231,7 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
         else:
             assert migrated["1"] == [0, 1] and any(k.startswith("k:") and v == [0, 1] for k, v in migrated.items())
         if release == "0.5.0":
+            assert snapshot is not None
             preview = snapshot(board_id, root=root)
             assert preview.board == current["stored"] and preview.state == {}
             print("  LIMIT standalone snapshot omits edited state, version query 409")
@@ -250,6 +255,8 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
             before = {p: p.read_bytes() for p in root.parent.rglob("*") if p.is_file()}
             mode = "--missing" if missing else "--unticked" if unticked else "--return"
             subprocess.run([sys.executable, "-B", "-I", __file__, mode, board_id], check=True)
+            assert (Path.cwd() / "reader.done").read_text() == mode
+            (Path.cwd() / "reader.done").unlink()
             assert before == {p: p.read_bytes() for p in root.parent.rglob("*") if p.is_file()}
 
         if cold:
@@ -301,27 +308,30 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
     print(f"  PASS v{last} retains v{last - 8}..{last - 1}; v1 404; source, ticks, settings, old board intact")
     print("  PASS unmarked rewrite detached, fallback readable, original separately retrievable")
 
-    if cold or reviewed:
-        return
-
-    large = [{"type": "text", "text": "x" * (180 * 1024)}]
-    large_id = api.store.save(large, root)
-    for _ in range(3):
-        api.store.update(large_id, large, root)
-    assert [v["version"] for v in base.load_versions(large_id, root)] == [2, 3]
-    print("  PASS byte cap evicts v1 at v4 with 180 KiB text per version")
+    if not cold and not reviewed:
+        large = [{"type": "text", "text": "x" * (180 * 1024)}]
+        large_id = api.store.save(large, root)
+        for _ in range(3):
+            api.store.update(large_id, large, root)
+        assert [v["version"] for v in base.load_versions(large_id, root)] == [2, 3]
+        print("  PASS byte cap evicts v1 at v4 with 180 KiB text per version")
+    Path("case.done").write_text(json.dumps([release, cold, reviewed]))
 
 
 def main() -> None:
     deps = Path(sys.argv[1]).resolve()
+    completed: set[tuple[str, bool, bool]] = set()
     for (release, commit), mode, publication in product(PINS.items(), ("reopened", "cold"), ("reviewed", "draft")):
         # Chromium puts a length-limited Unix socket under TMPDIR.
         with tempfile.TemporaryDirectory(prefix="g-") as tmp:
             work = Path(tmp)
             env = {"PATH": os.environ["PATH"], "HOME": tmp, "HERMES_HOME": str(work / "profile"),
                    "TMPDIR": tmp, "HERMES_PLATFORM": "desktop"}
+            if "PLAYWRIGHT_BROWSERS_PATH" in os.environ:
+                env["PLAYWRIGHT_BROWSERS_PATH"] = os.environ["PLAYWRIGHT_BROWSERS_PATH"]
             archive = subprocess.check_output(["git", "archive", commit, "--prefix=hermes_genui/"], cwd=REPO, env=env)
             with tarfile.open(fileobj=io.BytesIO(archive)) as files:
+                assert files.pax_headers["comment"] == commit
                 files.extractall(work, filter="data")
             (work / "node_modules").symlink_to(deps, target_is_directory=True)
             shutil.copy(HERE / "host.js", work)
@@ -330,6 +340,14 @@ def main() -> None:
                             "--outfile=driver.js", "--log-level=error"], cwd=work, env=env, check=True)
             subprocess.run([sys.executable, "-B", "-I", "-u", __file__, "--isolated", release, mode, publication],
                            cwd=work, env=env, check=True)
+            # A skipped child can exit successfully. Only count a case after its final assertions.
+            case = (release, mode == "cold", publication == "reviewed")
+            assert json.loads((work / "case.done").read_bytes()) == list(case) and case not in completed
+            completed.add(case)
+            print(f"PASS {release} ({commit}) {mode} {publication}", flush=True)
+    expected = {(r, c, p) for r in ("0.5.0", "0.4.1") for c in (False, True) for p in (False, True)}
+    assert completed == expected, f"Missing rollback cases: {expected - completed}"
+    print(f"PASS {len(completed)} rollback cases")
 
 
 if __name__ == "__main__":
@@ -337,6 +355,7 @@ if __name__ == "__main__":
         raise SystemExit("Run with assertions enabled")
     if sys.argv[1:2] in (["--return"], ["--missing"], ["--unticked"]):
         verify_return(sys.argv[2], missing=sys.argv[1] == "--missing", unticked=sys.argv[1] == "--unticked")
+        Path("reader.done").write_text(sys.argv[1])
     elif sys.argv[1:2] == ["--isolated"]:
         run(sys.argv[2], sys.argv[3] == "cold", sys.argv[4] == "reviewed")
     else:
