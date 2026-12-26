@@ -71,3 +71,33 @@ jobs:
           if not cases or any(case.find("skipped") is not None for case in cases):
               raise SystemExit("Standalone browser regression must run without skips")
           PY
+
+  rollback:
+    name: rollback
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # git archive needs both original releases in the fork's history
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          enable-cache: false
+      - name: Install test dependencies
+        run: |
+          npm ci --prefix web --ignore-scripts --no-audit --no-fund
+          uv venv --python 3.13 "$RUNNER_TEMP/venv"
+          python="$RUNNER_TEMP/venv/bin/python"
+          uv pip install --python "$python" pytest httpx fastapi psutil playwright==1.66.1
+      - name: Verify both legacy releases with intermediate and cold reopens
+        shell: bash
+        run: |
+          d=$(mktemp -d /tmp/r.XXXXXXXX)
+          trap 'rm -rf -- "$d"' EXIT
+          env -i PATH="$PATH" HOME="$d" HERMES_HOME="$d/profile" TMPDIR="$d" \
+            "$RUNNER_TEMP/venv/bin/python" -IB spikes/rollback/probe.py web/node_modules google-chrome | tee "$d/results"
+          grep -Fx 'PASS 8 rollback cases' "$d/results"
