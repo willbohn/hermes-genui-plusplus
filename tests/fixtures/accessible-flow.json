@@ -1,0 +1,14 @@
+[
+  {"type": "text", "text": "Only 2 of 3 runs reported. Missing is not zero."},
+  {"type": "flow", "title": "Job duration", "nodes": [
+    {"id": "build", "label": "Build", "holds": ["2028-02-28", "12 min"]},
+    {"id": "test", "label": "Test", "holds": ["2028-02-29", "0 min"]},
+    {"id": "ship", "label": "Ship", "holds": ["2028-03-01", "Missing"]}
+  ]},
+  {"type": "section", "title": "Full job data", "collapsed": true, "children": [
+    {"type": "text", "text": "Build to Test to Ship. Source: sample log."},
+    {"type": "text", "text": "Build: 2028-02-28, 12 min."},
+    {"type": "text", "text": "Test: 2028-02-29, 0 min."},
+    {"type": "text", "text": "Ship: 2028-03-01, Missing."}
+  ]}
+]
