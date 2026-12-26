@@ -1,10 +1,12 @@
 // Both clients keep the verified projection outside the drawing's error boundary.
 import { useState, type ReactNode } from "react";
 import { DependencyDiagram } from "./Dependency";
+import { GanttDiagram } from "./Gantt";
 import type { Graph } from "./read";
 
 export function Diagram({ graph }: { graph: Graph }) {
   switch (graph.kind) {
+    case "gantt": return <GanttDiagram graph={graph} />;
     case "dependency": return <DependencyDiagram graph={graph} />;
   }
 }

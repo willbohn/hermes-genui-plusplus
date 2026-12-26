@@ -14,3 +14,12 @@
   border: 1px solid currentColor; border-radius: .5em; padding: .4em .7em; cursor: pointer;
 }
 .hb-graph-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* The same day always lands at the same x, including a diamond at either endpoint. */
+.hb-gantt { display: grid; gap: .5em; min-width: 0; overflow-wrap: anywhere; padding-inline: .6em; }
+.hb-gantt-axis { display: flex; justify-content: space-between; gap: .5em; }
+.hb-gantt-axis span:last-child { text-align: right; }
+.hb-gantt-row { border-top: 1px solid var(--hb-line); padding-top: .4em; }
+.hb-gantt-track { position: relative; height: .7em; margin-block: .4em; background: var(--hb-well); }
+.hb-gantt-track span { position: absolute; height: 100%; background: currentColor; }
+.hb-gantt-milestone { width: .7em; transform: translateX(-50%) rotate(45deg); }

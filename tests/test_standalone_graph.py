@@ -78,16 +78,69 @@ def test_ambiguous_or_inline_source(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         assert page.status_code == 200 and '"pp_graph":' not in page.text
 
 
+def check_impact(cdp: CDP, size: int) -> None:
+    assert cdp.js("!!document.querySelector('.hb-dependency')")
+    assert cdp.js("[...document.querySelectorAll('.hb-job')].map(el => el.textContent)") == [
+        "Build (b)Failed", "Test (t1)Downstream", "Test (t2)Downstream · Cycle", "Release (ship)Downstream",
+        "Review (audit)Downstream · Cycle", "Docs (docs)No path from b",
+    ]
+    assert cdp.js("getComputedStyle(document.querySelector('.hb-job')).fontSize") == f"{size}px"
+    assert cdp.js("""[...document.querySelectorAll('.hb-branch')].flatMap(row =>
+      [...row.querySelectorAll('.hb-dependent')].map(target => {
+        const source = row.querySelector('.hb-job');
+        const arrow = target.querySelector('svg').getBoundingClientRect();
+        const path = target.querySelector('path');
+        const at = n => path.getPointAtLength(n).matrixTransform(path.getScreenCTM());
+        const tip = at(path.getTotalLength() - Math.hypot(7, 7));
+        const wing = at(path.getTotalLength());
+        if (!(wing.x < tip.x && tip.x <= arrow.right && arrow.left <= wing.x)) return 'wrong arrow';
+        const label = target.querySelector('span');
+        if (source.getBoundingClientRect().right > arrow.left || arrow.right > label.getBoundingClientRect().left)
+          return 'misplaced';
+        return [source.querySelector('strong').textContent, label.textContent];
+      }))""") == [["Build (b)", "Test (t1)"], ["Build (b)", "Test (t2)"], ["Test (t1)", "Release (ship)"],
+                  ["Test (t2)", "Release (ship)"], ["Test (t2)", "Review (audit)"], ["Review (audit)", "Test (t2)"]]
+
+
+def check_gantt(cdp: CDP, size: int) -> None:
+    # 14 civil days, not elapsed hours. The spring clock change falls in the last two days.
+    assert cdp.js("getComputedStyle(document.querySelector('.hb-gantt')).fontSize") == f"{size}px"
+    assert cdp.js("document.querySelector('.hb-gantt').innerText.includes('America/New_York')")
+    assert cdp.js("[...document.querySelectorAll('.hb-gantt-row strong')].map(el => el.textContent)") == [
+        "Trial (a)", "Trial (b)", "Inspection (check)", "Calibration (c)", "Weekend run (d)", "Sign-off (done)",
+    ]
+    assert cdp.js("[...document.querySelectorAll('.hb-gantt-row')].map(el => el.innerText.split('\\n').slice(1))") == [
+        ["2028-02-28 to 2028-03-01", "Overlaps: b"], ["2028-02-29 to 2028-03-02", "Overlaps: a"],
+        ["Milestone · 2028-03-01"], ["2028-03-02 to 2028-03-03", "No overlaps"],
+        ["2028-03-11 to 2028-03-13", "No overlaps"], ["Milestone · 2028-03-13"],
+    ]
+    marks = cdp.js("""[...document.querySelectorAll('.hb-gantt-track')].map(track => {
+      const axis = track.getBoundingClientRect(), mark = track.firstElementChild;
+      const { left, right, width, height } = mark.getBoundingClientRect();
+      if (!width || !height || !mark.checkVisibility()) return null;
+      const day = x => (x - axis.left) * 14 / axis.width;
+      return mark.classList.contains('hb-gantt-milestone') ? [day((left+right)/2)] : [day(left), day(right)];
+    })""")
+    assert len(marks) == 6
+    for mark, days in zip(marks, [[0, 2], [1, 3], [2], [3, 4], [12, 14], [14]], strict=True):
+        assert mark == pytest.approx(days, abs=0.01)
+
+
 @pytest.mark.parametrize("width,size,scheme", [(375, 28, "dark"), (1280, 14, "light")])
-def test_impact_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                      width: int, size: int, scheme: str) -> None:
+@pytest.mark.parametrize("kind", ["impact", "gantt"])
+def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                     width: int, size: int, scheme: str, kind: str) -> None:
+    fixture = json.loads((ROOT / "tests/fixtures/gantt.json").read_bytes()) if kind == "gantt" else cases
+    graph, expected = fixture[kind], fixture[kind + "Text"]
+    if kind == "gantt":
+        monkeypatch.setenv("TZ", "Asia/Tokyo" if size == 14 else "Pacific/Honolulu")
     root = tmp_path / "blocks"
     api = importlib.import_module("hermes_genui.dashboard.plugin_api")
     for store in (reports.store, api.store):
         monkeypatch.setattr(store, "default_root", lambda: root)
         monkeypatch.setattr(store, "profile_stores", lambda: [])
     tool = importlib.import_module("hermes_genui.tools.show_blocks")
-    result = tool.show_blocks({"blocks": [{"type": "graph", "graph": cases["impact"]}]})
+    result = tool.show_blocks({"blocks": [{"type": "graph", "graph": graph}]})
     addr = result.split('id="')[1][:8]
     app = FastAPI()
     app.include_router(api.router)
@@ -95,9 +148,9 @@ def test_impact_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyP
         url = f"/blocks/{addr}"
         native = http.get(url).json()
         page_html = http.get(url + "/page").text
-        assert http.get(url + "/markdown").json()["markdown"] == "\n\n".join(cases["impactText"])
+        assert http.get(url + "/markdown").json()["markdown"] == "\n\n".join(expected)
     data = json.loads(page_html.split('id="hb-standalone-data" type="application/json">')[1].split('</script>')[0])
-    assert native["pp_graph"] == data["pp_graph"] == cases["impact"]
+    assert native["pp_graph"] == data["pp_graph"] == graph
     assert native["blocks"] == data["blocks"]
     payload = data if renderer == (ROOT / "core/assets/standalone.js").read_text(encoding="utf-8") else native
     page = tmp_path / "probe.html"
@@ -112,29 +165,14 @@ def test_impact_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyP
     def verify(cdp: CDP) -> None:
         cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=False)
         wait_js(cdp, "!!document.querySelector('.hb-blocks .hb-text')")
-        assert cdp.js("!!document.querySelector('.hb-dependency')")
         lines = "[...document.querySelectorAll('.hb-blocks .hb-text')].map(el => el.innerText)"
-        assert cdp.js(lines) == cases["impactText"][:3]
-        assert cdp.js("[...document.querySelectorAll('.hb-job')].map(el => el.textContent)") == [
-            "Build (b)Failed", "Test (t1)Downstream", "Test (t2)Downstream · Cycle", "Release (ship)Downstream",
-            "Review (audit)Downstream · Cycle", "Docs (docs)No path from b",
-        ]
-        assert cdp.js("getComputedStyle(document.querySelector('.hb-job')).fontSize") == f"{size}px"
-        assert cdp.js("""[...document.querySelectorAll('.hb-branch')].flatMap(row =>
-          [...row.querySelectorAll('.hb-dependent')].map(target => {
-            const source = row.querySelector('.hb-job');
-            const arrow = target.querySelector('svg').getBoundingClientRect();
-            const path = target.querySelector('path');
-            const at = n => path.getPointAtLength(n).matrixTransform(path.getScreenCTM());
-            const tip = at(path.getTotalLength() - Math.hypot(7, 7));
-            const wing = at(path.getTotalLength());
-            if (!(wing.x < tip.x && tip.x <= arrow.right && arrow.left <= wing.x)) return 'wrong arrow';
-            const label = target.querySelector('span');
-            if (source.getBoundingClientRect().right > arrow.left || arrow.right > label.getBoundingClientRect().left)
-              return 'misplaced';
-            return [source.querySelector('strong').textContent, label.textContent];
-          }))""") == [["Build (b)", "Test (t1)"], ["Build (b)", "Test (t2)"], ["Test (t1)", "Release (ship)"],
-                      ["Test (t2)", "Release (ship)"], ["Test (t2)", "Review (audit)"], ["Review (audit)", "Test (t2)"]]
+        assert cdp.js(lines) == expected[:3]
+        if kind == "gantt":
+            assert cdp.js("Intl.DateTimeFormat().resolvedOptions().timeZone") == ("Asia/Tokyo" if size == 14
+                                                                                 else "Pacific/Honolulu")
+            check_gantt(cdp, size)
+        else:
+            check_impact(cdp, size)
         toggle = "document.querySelector('.hb-graph-toggle')"
         for _ in range(3):
             cdp.key("Tab", "Tab", 9)
@@ -143,12 +181,12 @@ def test_impact_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyP
         assert cdp.js(f"{toggle}.matches(':focus-visible') && {toggle}.ariaExpanded === 'false'")
         cdp.key(" ", "Space", 32)
         wait_js(cdp, f"{toggle}.ariaExpanded === 'true'")
-        assert cdp.js(lines) == cases["impactText"]
-        assert json.loads(cdp.js("document.querySelector('.hb-graph-data').textContent")) == cases["impact"]
+        assert cdp.js(lines) == expected
+        assert json.loads(cdp.js("document.querySelector('.hb-graph-data').textContent")) == graph
         assert cdp.js("document.documentElement.scrollWidth <= innerWidth + 1")
         tree = cdp.call("Accessibility.getFullAXTree")["nodes"]
         names = [node.get("name", {}).get("value") for node in tree if not node["ignored"]]
-        assert "Full graph data" in names and all(line in names for line in cases["impactText"])
+        assert "Full graph data" in names and all(line in names for line in expected)
 
     run_responsive_probe(str(CHROME), page, tmp_path, after_probe=verify)
 

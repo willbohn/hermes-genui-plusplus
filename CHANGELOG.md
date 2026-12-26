@@ -24,6 +24,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   data alongside ordinary text. Older readers can use the text alone.
 - [Dependency boards](core/graph.md#decide-what-to-retry) show which jobs depend on a failed build.
   Desktop and standalone renderers distinguish cycles from shared dependencies and show the full source on request.
+- [Gantt boards](core/graph.md#decide-when-to-book-a-second-rig) distinguish overlapping tasks from handoffs.
+  Both renderers and the text version keep milestone dates and the schedule's time zone.
 - [Structured table examples](tests/table-contract.md) define when to show a total, label a subtotal or withhold
   the amount.
 

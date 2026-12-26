@@ -500,6 +500,8 @@ not a claim that Conduit or other dashboard apps already support it.
   timed readings with units). A graph-only migration creates a new board and keeps the old report.
   A [dependency request in `show_blocks`](core/graph.md#decide-what-to-retry) saves the graph, including
   the optional failed job ID, on a new board. **Full graph data** reveals its text and source JSON.
+  [Gantt boards](core/graph.md#decide-when-to-book-a-second-rig) use the same files and disclosure for
+  task and milestone IDs, labels, dates, calendar and time zone. They don't read your personal calendar.
   Text-only calls save nothing. This adds no network calls or prompt text.
 - **Photo URLs** (`photo-urls.txt`): the URLs `find_photos` returned, plus https image URLs returned by Hermes's own
   `image_generate`. Local file paths are never recorded. These are the only images a block may draw.
