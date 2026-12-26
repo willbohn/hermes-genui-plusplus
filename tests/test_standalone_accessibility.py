@@ -43,7 +43,8 @@ plugin.register({
   setInterval() {},
   async rest(path) {
     if (path !== '/blocks/a1b2c3d4') return {};
-    return {blocks: JSON.parse(document.querySelector('#hb-standalone-data').textContent)};
+    const data = JSON.parse(document.querySelector('#hb-standalone-data').textContent);
+    return Array.isArray(data) ? {blocks: data} : data;
   }
 });
 if (claims.length !== 1) throw Error('Expected one blocks directive');

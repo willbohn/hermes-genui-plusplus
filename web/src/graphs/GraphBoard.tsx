@@ -1,0 +1,27 @@
+// Both clients keep the verified projection outside the drawing's error boundary.
+import { useState, type ReactNode } from "react";
+import { DependencyDiagram } from "./Dependency";
+import type { Graph } from "./read";
+
+export function Diagram({ graph }: { graph: Graph }) {
+  switch (graph.kind) {
+    case "dependency": return <DependencyDiagram graph={graph} />;
+  }
+}
+
+export function GraphBoard({ graph, lines, children }: { graph: Graph; lines: ReactNode[]; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {lines.slice(0, 3)}
+      {children}
+      <button type="button" className="hb-graph-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Full graph data
+      </button>
+      {open && <>
+        {lines.slice(3)}
+        <pre className="hb-graph-data">{JSON.stringify(graph, null, 2)}</pre>
+      </>}
+    </>
+  );
+}

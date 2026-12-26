@@ -1,6 +1,7 @@
 // The plugin's one stylesheet, put together from the shared files and each block's own css (each imported as text).
 // The order is fixed: tokens and shared pieces first, so a block's rules can build on them (a chart's padding
 // replaces a card's), then the blocks. A new block's css goes in this list.
+import graph from "../graphs/graph.css";
 import tokens from "./tokens.css";
 import shared from "./shared.css";
 import blockTag from "../host/blockTag.css";
@@ -49,7 +50,7 @@ export const STYLE_PARTS = [
   tokens, shared, blockTag, atoms, source, callout, kpis, cards, tasks, result, suggestions, timeline, layout, chart,
   images, table, list, heatmap, flip, flow, steps, layers, progress, streak, actions, tiles, checklist, calculator,
   simulate, form, briefing, tracker, prepared, calendar, upnext, weather, widget, calendarAdd, person, quote, info,
-  dashboard, prompts,
+  dashboard, prompts, graph,
 ];
 
 export default STYLE_PARTS.join("\n");
