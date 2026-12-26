@@ -33,9 +33,16 @@ for (const { name, block, cells, all, filters = [] } of corpus) {
     expect(seen).toEqual(cells.map(n => money(n, unit)));
     if (filters.length) fireEvent.change(view.getByRole("searchbox"), { target: { value: "west" } });
     const lines = (await tableCsvBlob(table).text()).trimEnd().split("\r\n");
-    expect(lines[0].split(",").at(-1)).toBe(`${label} (${unit})`);
-    expect(lines.slice(1).map(line => line.split(",").at(-1))).toEqual(
+    const amount = block.columns.length - 1;
+    expect(lines[0].split(",")[amount]).toBe(`${label} (${unit})`);
+    expect(lines.slice(1).map(line => line.split(",")[amount])).toEqual(
       cells.map(n => typeof n === "number" && n < 0 ? `'${n}` : String(n)));
+    if (name === "gaps-and-zero") {
+      expect(lines[0]).toBe("Paid ($),Paid note");
+      expect(lines.slice(1).map(line => line.split(",")[1])).toEqual(cells.map((_, i) => i === 16 ? "100" : ""));
+    } else {
+      expect(lines.every(line => line.split(",").length === block.columns.length)).toBe(true);
+    }
     if (name === "filtered") expect(lines[3]).toBe("east,0");
   });
 
