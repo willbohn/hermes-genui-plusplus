@@ -8,6 +8,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 - [Isolated build and installation checks](tests/isolated-install.md) for both renderers, plugin discovery and legacy calls.
 - [GenUI++ upstream review policy](UPSTREAM.md) with a worked control chart decision and independent release pins.
+- An experimental local reader can recover a dependency report's original graph and full table alongside later
+  note edits. It warns and returns no source if it cannot verify the association. Legacy downloads are unchanged.
 
 ## 0.5.0 — details behind every item, and many more charts
 
