@@ -36,6 +36,7 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
   nodes, self-loops and cycles survive in input order. No dates or durations follow from a dependency.
 - **series** requires one `unit` and nonempty `points`. A point has `at` (a real UTC instant in
   `YYYY-MM-DDTHH:MM:SSZ`, strictly increasing, no ties) and `value`. The instant identifies the sample.
+  Hours range from `00` to `23`. Write midnight as `00:00:00Z` on the new date, never `24:00:00Z` on the old one.
   Use finite JSON numbers within ±(2^53 − 1), with binary64 precision for fractions. Zero is observed.
   `null` means missing. Never interpolate across gaps or infer a sampling schedule. The unit is a literal,
   case-sensitive token such as `ms` or `kg/s`, not a conversion request. Use 1–20 ASCII letters, digits,

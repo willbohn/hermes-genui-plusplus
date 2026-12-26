@@ -90,7 +90,8 @@ def _series(graph: Series) -> list[str]:
         if not isinstance(point, dict) or set(point) != {"at", "value"}:
             raise ValueError("Expected time and value")
         at, value = point["at"], point["value"]
-        if (not isinstance(at, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", at, re.ASCII)
+        # Some parsers accept 24:00 as the next midnight, which would break string ordering.
+        if (not isinstance(at, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):\d\d:\d\dZ", at, re.ASCII)
                 or at <= previous):
             raise ValueError("Expected increasing UTC timestamps")
         datetime.fromisoformat(at)  # Calendar validity, including leap days.
