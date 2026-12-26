@@ -12,7 +12,9 @@ and `{"spend":1800}` are two rows. Both must appear under **Spend**. The total i
 - Check both the row and its `cells` object for each column. Match a key by normalized ID or exact,
   case-sensitive label, including any leading or trailing spaces. Trimming a heading for display doesn't
   change its key. If one key matches two columns, mark a conflict for both. Ignore unrelated keys.
-  The outer `cells` key is the container, not a value. A malformed container counts as unreadable.
+  The outer `cells` key is the container, not a value. A malformed container counts as unreadable
+  for calculations but does not hide flat labels. For example, `{"cells":[],"shop":"East"}` shows
+  `East` beside `unreadable`. With `"cells":{}` instead, the amount is `missing`.
 - Read a scalar directly or use the object's `value` or `number`. Check both if present. `text` is for
   display, never a source of amounts. Keep the column label and unit. Don't infer units from strings.
 - Accept finite JSON numbers and strings that match a decimal in full, within ±9,007,199,254,740,991. Trim spaces, tabs,

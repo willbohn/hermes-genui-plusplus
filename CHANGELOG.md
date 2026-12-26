@@ -23,7 +23,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - Structured tables keep flat and nested amounts together. Chat, the board and Markdown now show $3,000
   for $1,200 plus $1,800. Partial results name the omissions, and conflicting values withhold the amount.
   CSV headers include units, and numeric gaps no longer erase rows. The board matches exact label keys
-  like Markdown. Calculations keep shop names visible, and CSV no longer repeats the row's source list.
+  like Markdown. Shop names stay visible even when `cells` is malformed or a count has no readable
+  amounts. CSV no longer repeats the row's source list.
 - When a dependency report's note changes before sharing, the local publisher can now save both revisions.
   The original native renderers then restore checklist ticks even after those revisions expire. This does not
   repair older boards with missing history.

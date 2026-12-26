@@ -123,11 +123,11 @@ def _amount(raw: object) -> Amount:
     return value if value.is_finite() and value.copy_abs() <= 2**53 - 1 else "unreadable"
 
 
-def _resolve(candidates: list[object]) -> Amount:
+def _resolve(candidates: list[object], *, malformed: bool) -> Amount:
     """Read all aliases before choosing. A nested null can coexist with a flat amount, not override it."""
     if not candidates:
-        return "missing"
-    amounts: set[Amount] = set()
+        return "unreadable" if malformed else "missing"
+    amounts: set[Amount] = {"unreadable"} if malformed else set()
     for cell in candidates:
         fields = [cell[k] for k in ("value", "number") if k in cell] if isinstance(cell, dict) else []
         amounts.update(_amount(v) for v in fields or [cell])
@@ -217,11 +217,9 @@ def text_structured(block: dict, *, full: bool = False) -> str:
         if isinstance(raw, list):
             for cid, item in zip(ids, raw, strict=False):
                 candidates[cid].append(item)
-        for source in (nested, row):
-            if not isinstance(source, dict):
-                for bucket in candidates.values():
-                    bucket.append({})
-                continue
+        # A malformed container affects amounts, but isn't a cell that can hide a flat label.
+        malformed = not isinstance(nested, dict)
+        for source in (row,) if malformed else (nested, row):
             for key, item in source.items():
                 if source is row and key == "cells":
                     continue
@@ -235,7 +233,7 @@ def text_structured(block: dict, *, full: bool = False) -> str:
         for cid, column in zip(ids, columns, strict=True):
             numeric = column.get("kind") in NUMERIC
             if numeric or cid in targets:
-                amount = "conflict" if cid in conflicts else _resolve(candidates[cid])
+                amount = "conflict" if cid in conflicts else _resolve(candidates[cid], malformed=malformed)
                 amounts[cid].append(amount)
                 if numeric:
                     line.append(_display(amount, column))
