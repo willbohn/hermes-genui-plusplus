@@ -184,6 +184,10 @@ change by what it adds *and* by what it will cost to look after.
 
 ## How we work
 
+For changes from Hermes GenUI, follow the [GenUI++ upstream review policy](UPSTREAM.md).
+The fork chooses its own release pin. Reviewing a change here does not require an upstream discussion
+or a catalog submission.
+
 - **Start in [Discussions → Ideas](https://github.com/sagarmainkar/hermes-genui/discussions/categories/ideas)** for
   anything bigger than a fix: a new recipe idea, a data tool, a new block type or a change to how boards work.
   Everyone can pitch in there, and we run a poll when there's a real choice to make. Issues are for bugs and small,
