@@ -8,6 +8,8 @@ A turn sent from the Hermes phone apps never draws, whatever its session's platf
 import os
 from collections.abc import Callable
 
+from .graph_selection import Intent
+
 # Surfaces that draw blocks: the Desktop app's local chat.
 DRAWING = frozenset({"local", "desktop"})
 MAX_SESSIONS = 500
@@ -15,20 +17,28 @@ MAX_SESSIONS = 500
 # but announce themselves on each turn as kind "mobile" (#4).
 TEXT_CLIENTS = frozenset({"mobile"})
 
-_seen: dict[str, str] = {}
+_seen: dict[str, tuple[str, Intent | None]] = {}
 
 CANT_DRAW = ("This chat surface can't draw blocks, so nothing was drawn. Write the answer as plain text and Markdown "
              "instead (a Markdown table works well for comparisons).")
 
 
-def note_platform(session_id: str, platform: str) -> None:
+def note_platform(session_id: str, platform: str, question: Intent | None = None) -> None:
     """Remember a session's platform (newest kept; the oldest dropped past MAX_SESSIONS)."""
-    if not session_id or not platform:
+    if not session_id:
+        return
+    if not platform:
+        if session_id in _seen:
+            _seen[session_id] = (_seen[session_id][0], None)
         return
     _seen.pop(session_id, None)
-    _seen[session_id] = platform.strip().lower()
+    _seen[session_id] = (platform.strip().lower(), question)
     while len(_seen) > MAX_SESSIONS:
         _seen.pop(next(iter(_seen)))
+
+
+def question_for(session_id: str) -> Intent | None:
+    return _seen.get(session_id, ("", None))[1]
 
 
 def _session_env(name: str) -> str:
@@ -74,7 +84,7 @@ def can_draw(getenv: Callable[[str], str] | None = None, session_id: str = "",
     if phone_turn(client):
         return False
     if session_id in _seen:
-        return _seen[session_id] in DRAWING
+        return _seen[session_id][0] in DRAWING
     get = getenv or _session_env
     known = [v.strip().lower() for v in (get("HERMES_PLATFORM"), get("HERMES_SESSION_PLATFORM"),
                                           get("HERMES_SESSION_SOURCE")) if v and v.strip()]

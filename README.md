@@ -544,6 +544,14 @@ It takes effect on the next tool call, with no restart.
 **Your scheduled jobs stay yours.** If you delete the assistant's mail check or ideas job, or change a kept
 dashboard's refresh schedule, the model asks you before putting any of them back.
 
+**When a report gets a chart.** Ask “How did latency change over time?” If the model sends a finding,
+callout, simple two-column measurement table and source to `show_blocks`, the plugin can add a line without
+another request. The finding and callout stay visible. Open **Full data** once for the original table.
+The [selection examples](tests/graph-selection.md) cover gaps, comparisons, outliers and paired measurements.
+The plugin remembers the question category alongside the session's platform in memory, not a copy of the
+question. It saves the chart with the board. A single stat can appear as text in chat even though the board
+is still saved. Selection adds no prompt text or network calls.
+
 **What the plugin adds to the model's context:**
 - a short drawing rule in the system prompt (under 1,500 characters);
 - the `show_blocks` tool description (a short menu of the blocks, about 2,500 characters), and the descriptions of

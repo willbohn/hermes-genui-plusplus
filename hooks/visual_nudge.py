@@ -7,6 +7,7 @@ request, this reminder outweighs that general advice and keeps the answer in blo
 import re
 
 from ..core import drawn, surface
+from ..core.graph_selection import intent
 from ..core.guide import GUIDE
 
 # Surfaces that draw blocks: the Desktop app's local chat. Telegram, the CLI and the rest show tags as text.
@@ -80,17 +81,19 @@ def visual_nudge(user_message: object = "", platform: str = "", **kwargs) -> str
     ("make me a dashboard", "telegram") → None;  ("put NVDA on my Today page", "local") → KEEP_REMINDER;
     anything, "local", sent from a phone app → PHONE_REMINDER
     """
-    surface.note_platform(str(kwargs.get("session_id") or ""), platform)  # so tools know this session's surface
-    drawn.forget(str(kwargs.get("session_id") or ""))  # a new message: last turn's boards are settled
+    session = str(kwargs.get("session_id") or "")
+    drawn.forget(session)  # a new message: last turn's boards are settled
     if platform not in DRAWING_PLATFORMS:
+        surface.note_platform(session, platform)
         return None
     if surface.phone_turn():  # the session draws, but this message came from a phone app that can't
+        surface.note_platform(session, platform)
         return PHONE_REMINDER
     text = _text_of(user_message)
-    if ASSISTANT.search(text):
-        return ASSISTANT_REMINDER
-    if KEEP.search(text):
-        return KEEP_REMINDER
+    setup = ASSISTANT_REMINDER if ASSISTANT.search(text) else KEEP_REMINDER if KEEP.search(text) else None
+    surface.note_platform(session, platform, None if setup else intent(text))
+    if setup:
+        return setup
     if not VISUAL.search(text):
         return None
     return MENU_REMINDER if GUIDE == "menu" else REMINDER

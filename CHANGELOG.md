@@ -10,6 +10,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - [Report accessibility checks](tests/accessibility.md) compare a flow with its full text, even when drawing fails.
 - A [service comparison helper](core/coverage.md) shows coverage and gaps beside the finding. It withholds
   rankings when readings are missing, duplicated, or not confirmed comparable.
+- [Simple measurement reports](tests/graph-selection.md) can now show a chart without a separate request.
+  The finding and caveat stay visible, with the original table one click away. A lone reading can stay in text.
 - [GenUI++ upstream review policy](UPSTREAM.md) with a worked control chart decision and independent release pins.
   The [disabled-cost test](tests/disabled-cost.md) checks the stand-in photo tool against a build without it.
 - The [dependency appendix](tests/report-output.md) keeps labels literal in text, Markdown, CSV, and a local SVG.
