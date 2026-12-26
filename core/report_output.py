@@ -76,6 +76,8 @@ def dependency_appendix(report: Report) -> Appendix:
     else:
         lines = [f"Finding: {_literal(graph['finding'])}", f"Caveat: {_literal(graph['caveat'])}",
                  f"Source: {_literal(graph['source'])}"]
+        if "failed" in graph:
+            lines.append(f"Failed job: {graph['failed']}")
         lines.extend(f"{node['id']}: {_literal(node['label'])}" for node in graph["nodes"])
         lines.extend(f"{a} -> {b}" for a, b in edges)
         # The schema 1 visual key is label-based and cannot represent isolated jobs or repeated labels.

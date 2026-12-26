@@ -13,6 +13,19 @@ text = importlib.import_module("hermes_genui.hooks.text_fallback").blocks_as_tex
 cases = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())
 
 
+def test_failure_impact(tmp_path: Path) -> None:
+    root = tmp_path / "blocks"
+    addr = reports.publish(root, cases["impact"])
+    report = reports.read(root, addr, revision=1)
+    assert report.source.graph == cases["impact"]
+    assert text(report.board["blocks"]).splitlines()[::2] == cases["impactText"]
+    appendix = importlib.import_module("hermes_genui.core.report_output").dependency_appendix(report)
+    assert "Failed job: b" in appendix.markdown
+    for bad in (None, "Build", "B", ["b"]):
+        with pytest.raises(ValueError, match="failed job"):
+            reports.publish(root, {**cases["impact"], "failed": bad})
+
+
 def test_dependency_round_trip(tmp_path: Path) -> None:
     root = tmp_path / "blocks"
     addr = reports.publish(root, cases["valid"])

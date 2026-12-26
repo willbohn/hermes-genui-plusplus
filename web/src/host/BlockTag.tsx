@@ -30,6 +30,7 @@
 // exact version this drawing committed with) and a corner button per drawn chart and table. The board's own
 // drawing stays exactly what it always was.
 import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import type { Graph } from "../graphs/read";
 import { Blocks } from "../core/Blocks";
 import * as boards from "../core/boardRoster";
 import { carryBlocks } from "../core/living-identity";
@@ -72,7 +73,7 @@ function committedVersion(data: unknown, said: number | undefined, viewing: numb
 // deps and let its scan re-commit forever.
 const NO_BLOCKS: Block[] = [];
 
-type State = { kind: "loading" } | { kind: "drawn"; blocks: Block[]; stored: unknown; projectionOnly: boolean;
+type State = { kind: "loading" } | { kind: "drawn"; blocks: Block[]; graph?: Graph; stored: unknown; projectionOnly: boolean;
   version: number | null; align?: Align; textAlign?: Align; followUps?: FollowUp[] }
   | { kind: "failed" };
 
@@ -165,7 +166,7 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
     Promise.resolve(ask)
       .then((data) => {
         const {
-          blocks, version: boardVersion, updatedAt: boardUpdatedAt, links: boardLinks, followUps: boardFollowUps,
+          blocks, graph, version: boardVersion, updatedAt: boardUpdatedAt, links: boardLinks, followUps: boardFollowUps,
           align: boardAlign, textAlign: boardTextAlign,
         } = readBlocksNoted(data);
         if (!alive) return;
@@ -194,7 +195,7 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
             if (drawn.current && viewing === null) void promoteOnUpdate(actions.rest, id, drawn.current, blocks);
             if (viewing === null && (boardVersion ?? 0) >= 2) markLiving(id);
             drawn.current = blocks;
-            setState({ kind: "drawn", blocks, stored: envelope, projectionOnly: !isEnvelopeCarrying(data),
+            setState({ kind: "drawn", blocks, graph, stored: envelope, projectionOnly: !isEnvelopeCarrying(data),
               version: committedVersion(data, boardVersion, viewing),
               align: boardAlign, textAlign: boardTextAlign, followUps: boardFollowUps });
             // Only the LIVE answer says what this address IS now: the live row and the roster's word about
@@ -311,7 +312,7 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
               <IconClose />
             </button>
           )}
-          <Blocks blocks={state.blocks} boardAlign={state.align} boardTextAlign={state.textAlign}
+          <Blocks blocks={state.blocks} graph={state.graph} boardAlign={state.align} boardTextAlign={state.textAlign}
             boardFollowUps={state.followUps} />
         </div>
         {!expanded && chrome.layer}
