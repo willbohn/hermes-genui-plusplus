@@ -11,6 +11,7 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - A [service comparison helper](core/coverage.md) shows coverage and gaps beside the finding. It withholds
   rankings when readings are missing, duplicated, or not confirmed comparable.
 - [GenUI++ upstream review policy](UPSTREAM.md) with a worked control chart decision and independent release pins.
+  The [disabled-cost test](tests/disabled-cost.md) checks the stand-in photo tool against a build without it.
 - The [dependency appendix](tests/report-output.md) keeps labels literal in text, Markdown, CSV, and a local SVG.
   Its optional Mermaid diagram uses generated node IDs and a readable key.
 - An experimental local reader can recover a dependency report's original graph and full table alongside later
