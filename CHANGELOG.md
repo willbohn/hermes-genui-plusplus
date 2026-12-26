@@ -1,6 +1,7 @@
 # Changelog
 
-All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org).
+Versions follow [Semantic Versioning](https://semver.org). Entries through 0.5.0 and their issue numbers
+refer to [upstream Hermes GenUI](https://github.com/sagarmainkar/hermes-genui).
 
 ## Unreleased
 
@@ -44,6 +45,11 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   Both renderers and the text version keep milestone dates and the schedule's time zone.
 - [Structured table examples](tests/table-contract.md) define when to show a total, label a subtotal or withhold
   the amount.
+
+### Changed
+
+- Identify Hermes GenUI++ in setup, contribution and private reporting instructions. The plugin homepage and
+  HTTP User-Agent now point to the fork. The plugin ID remains `hermes-genui`.
 
 ### Fixed
 
