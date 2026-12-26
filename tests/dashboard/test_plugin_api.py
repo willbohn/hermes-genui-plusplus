@@ -533,6 +533,14 @@ def test_download_keeps_numeric_qualifications_and_prose(client: tuple[TestClien
     assert report.startswith(note) and f"| $17 · {note} |\n| null · {note} |" in report
 
 
+def test_table_failure_is_not_silently_skipped(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
+    http, api = client
+    broken = {"type": "table", "columns": [{"id": "v"}], "rows": [{"v": 1}], "aggregates": 1}
+    key = api.store.save([{"type": "heading", "text": "Evidence"}, broken], root=tmp_path)
+    text = http.get(f"/blocks/{key}/markdown").json()["markdown"]
+    assert "Evidence" in text and "Incomplete Markdown" in text
+
+
 def test_explicitly_incomplete_download(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
     http, api = client
     blocks = [{"type": "text", "text": "Fallback", "pp_source": "1:missing"},

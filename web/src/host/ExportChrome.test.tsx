@@ -232,6 +232,18 @@ describe("the board menu — JSON from memory, Markdown from the ONE writer", ()
     expect(await files[0].blob.text()).toBe(csvOf(["Spend ($)", "Spend note"], [["17", text], ["null", text]]));
   });
 
+  it("warns when JSON only has the legacy snapshot, but preserves it verbatim", async () => {
+    const files = watchDownloads();
+    const snapshot = [{ ...HEAD, pp_source: "1:missing" }, { ...TABLE, truncated: true }];
+    const t = await drawnTag(snapshot);
+    fireEvent.click(t.tag.querySelector(".hb-export")!);
+    const menu = t.tag.querySelector('[role="menu"]')!;
+    expect(menu.textContent).toContain("Incomplete");
+    expect(menu.textContent).not.toContain("All saved rows");
+    fireEvent.click(menu.querySelectorAll("button")[1]);
+    expect(JSON.parse(await files[0].blob.text())).toEqual(snapshot);
+  });
+
   it("names the snapshot and scope, and refuses empty Markdown", async () => {
     const files = watchDownloads();
     const t = await drawnTag([TABLE], { rest: async () => ({ markdown: "  " }) });
