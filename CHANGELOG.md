@@ -6,6 +6,7 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ### Added
 
+- [Isolated build and installation checks](tests/isolated-install.md) for both renderers, plugin discovery and legacy calls.
 - [GenUI++ upstream review policy](UPSTREAM.md) with a worked control chart decision and independent release pins.
 
 ## 0.5.0 — details behind every item, and many more charts
