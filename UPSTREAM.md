@@ -19,7 +19,8 @@ CI checks the code and bundles. Reviewers decide whether the change belongs in G
 4. **Cost.** Name the code, dependencies, tests, and migrations the fork would have to maintain. Account for
    data access and ongoing work. Compare builds with an optional feature disabled and absent on identical
    startup, idle, and chat workloads. Require zero extra prompt tokens, jobs, model calls, or network requests
-   attributable to it. Missing evidence is not a pass.
+   attributable to it. Follow the [paired test and rejection example](tests/disabled-cost.md) for each option.
+   Missing evidence is not a pass.
 
 Record the checks, results, limits, and reason for one of these outcomes:
 
