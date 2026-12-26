@@ -45,9 +45,12 @@ def test_graph_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
         native = http.get(url).json()
         standalone = http.get(url + "/page").text
         markdown = http.get(url + "/markdown").json()["markdown"]
+        pinned = http.get(url + "/markdown?version=1").json()["markdown"]
     data = json.loads(standalone.split('id="hb-standalone-data" type="application/json">')[1].split('</script>')[0])
     assert native["stored"] == stored and native["blocks"] == data["blocks"] == stored["blocks"]
-    assert markdown == "\n\n".join(cases["fallback"])
+    # Even when the board can read the separate graph, neither Markdown file embeds it.
+    warning = "**Incomplete report: saved fallback only. The original graph is not included.**"
+    assert pinned == markdown == "\n\n".join([warning, *cases["fallback"]])
     for response in (native, data):
         if case == "valid":
             assert response["pp_graph"] == cases[case]
