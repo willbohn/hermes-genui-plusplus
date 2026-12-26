@@ -66,7 +66,10 @@ numeric references for CR, LF and tab. Control and bidi marks are still removed.
 
 A distinct numeric cell `text` or `label` appears beside the amount or gap in Markdown and in an extra
 `<label> note` column after the data columns in CSV. Even `{"text":"100"}` without `value` or `number`
-keeps the note. The amount stays `unreadable` and the note never changes the calculation.
+keeps the note. For a gap without either annotation, the note uses the saved string itself or the first
+nonblank string in `value`, then `number`. For example, `{"value":"pending"}` gives `unreadable · pending`
+in Markdown and separate `unreadable` and `pending` fields in CSV. Repeated notes on the same cell appear
+once. Notes never change the calculation. The shared examples list expected `notes` in row order.
 JSON keeps the snapshot itself, not the current filter, external originals or version history.
 
 Run `python -m pytest -c tests/pytest.ini --rootdir=tests tests/test_export_chrome.py::TestBoardFiles`

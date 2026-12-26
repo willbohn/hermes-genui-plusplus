@@ -32,8 +32,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - Long table cells keep their saved text instead of stopping at the 500-unit preview. Expand or copy a cell
   with the keyboard. Open a collapsed section to see every row, or show all matching rows on a paged table.
 - Markdown keeps all saved table rows and long cells, including tables in closed details. Downloads show
-  the version and row scope. Markdown and CSV distinguish keys such as `pH` and `PH` and keep notes beside
-  unreadable amounts. CSV refuses ambiguous keys or a table with omitted rows or columns.
+  the version and row scope. Markdown and CSV distinguish keys such as `pH` and `PH` and keep notes even
+  when the text replaces a missing amount. CSV refuses ambiguous keys or a table with omitted rows or columns.
 
 ## 0.5.0 — details behind every item, and many more charts
 

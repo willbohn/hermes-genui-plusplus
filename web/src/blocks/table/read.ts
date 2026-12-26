@@ -94,10 +94,14 @@ function readStructuredColumns(raw: unknown, here: Trail): TableColumn[] {
   return columns;
 }
 
+function cellWords(raw: unknown): string | undefined {
+  return isObject(raw) ? cellString(raw.text, raw.label, raw.value, raw.number) : cellString(raw);
+}
+
 function readStructuredCell(raw: unknown, column: TableColumn): TableCell | null {
   if (isObject(raw)) {
     const value = num(raw.value ?? raw.number);
-    const text = cellString(raw.text, raw.label, raw.value, raw.number) ?? "";
+    const text = cellWords(raw) ?? "";
     const cell: TableCell = { text };
     if (value !== null) cell.value = value;
     const url = safeUrl(raw.url ?? raw.href);
@@ -181,20 +185,21 @@ function readCells(row: unknown, columns: TableColumn[], labels: unknown[], aggr
     if (numeric || aggregates.some(a => a.column === column.id)) {
       if (!isObject(nested)) candidates.push({}); // malformed container, never an amount
       const result = matches.some(m => m.owners.length > 1) ? gap("conflict") : numericCell(candidates, column);
-      // An explicit annotation is data too, but it must never replace a CSV amount or gap.
-      const notes = numeric ? candidates.flatMap(item => {
-        if (!isObject(item)) return [];
-        return cellString(item.text, item.label) ?? [];
-      }) : [];
-      if (notes.length) result.note = notes.join("\n");
-      // Keep the gap as the amount for totals, CSV and sends. Its explanation is separate evidence.
-      if (numeric && result.gap) {
-        const qualification = isObject(value) ? cellString(value.text, value.label, value.value, value.number) : cellString(value);
-        cells[column.id] = qualification ? { ...result, qualification } : result;
+      if (numeric) {
+        // A gap can carry its explanation in the amount field itself. Keep the same words as Expand/Copy.
+        const notes = new Set<string>();
+        for (const item of candidates) {
+          const note = result.gap ? cellWords(item) : isObject(item) && cellString(item.text, item.label);
+          if (note) notes.add(note);
+        }
+        if (notes.size) result.note = [...notes].join("\n");
+        const qualification = result.gap && cellWords(value);
+        if (qualification) result.qualification = qualification;
+        cells[column.id] = result;
         return;
       }
       // A gap in the calculation doesn't make a shop name or link unreadable.
-      const display = !numeric && result.gap ? readStructuredCell(value, column) : null;
+      const display = result.gap ? readStructuredCell(value, column) : null;
       cells[column.id] = display ? { ...display, value: undefined, gap: result.gap } : result;
     } else {
       const cell = readStructuredCell(value, column);

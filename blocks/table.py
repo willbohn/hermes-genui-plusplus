@@ -187,6 +187,22 @@ def _text_cell(row: dict, column: dict, candidates: list[object], full: bool) ->
     return _cell(cell, full)
 
 
+def _with_notes(shown: str, candidates: list[object], *, gap: bool) -> str:
+    """Match Expand/Copy for gaps. A readable amount only needs its explicit annotation."""
+    keys = ("text", "label", "value", "number") if gap else ("text", "label")
+    words = [shown]
+    for item in candidates:
+        if isinstance(item, dict):
+            text = next((item[k] for k in keys if has_text(item.get(k))), None)
+        elif gap:
+            text = item
+        else:
+            continue
+        if has_text(text) and (note := _cell(text, full=True)):
+            words.append(note)
+    return " · ".join(dict.fromkeys(words))
+
+
 def _footer(column: dict, cells: list[Amount], aggregate: dict, full: bool) -> str:
     op = aggregate["op"]
     values = [v for v in cells if isinstance(v, Decimal)]
@@ -253,12 +269,7 @@ def text_structured(block: dict, *, full: bool = False) -> str:
                 if numeric:
                     shown = _display(amount, column, full)
                     if full:
-                        for item in candidates[cid]:
-                            if isinstance(item, dict):
-                                text = item.get("text") if has_text(item.get("text")) else item.get("label")
-                                note = _cell(text, full) if has_text(text) else ""
-                                if note and note != shown:
-                                    shown += f" · {note}"
+                        shown = _with_notes(shown, candidates[cid], gap=isinstance(amount, str))
                     line.append(shown)
                     continue
             line.append(_text_cell(row, column, candidates[cid], full))

@@ -327,6 +327,8 @@ can restore content missing from the snapshot.
 [Structured table totals](tests/table-contract.md) cover all rows unless you filter the board. A subtotal
 shows how many amounts were readable. Conflicting amounts prevent a total. Downloads ignore the local filter.
 CSV puts units in the header and keeps computed totals out of the data rows.
+If an amount says `pending`, Markdown shows `unreadable · pending`. CSV keeps `unreadable` in the amount
+column and puts `pending` in a separate note column. Neither format counts it as zero.
 
 ### ⓘ Details behind (almost) anything
 

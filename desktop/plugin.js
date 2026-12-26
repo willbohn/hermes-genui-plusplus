@@ -8476,10 +8476,13 @@ function readStructuredColumns(raw, here) {
   if (Array.isArray(raw) && raw.length > MAX_COLUMNS) here.drop("table keeps 8 columns");
   return columns;
 }
+function cellWords(raw) {
+  return isObject2(raw) ? cellString(raw.text, raw.label, raw.value, raw.number) : cellString(raw);
+}
 function readStructuredCell(raw, column) {
   if (isObject2(raw)) {
     const value = num(raw.value ?? raw.number);
-    const text2 = cellString(raw.text, raw.label, raw.value, raw.number) ?? "";
+    const text2 = cellWords(raw) ?? "";
     const cell = { text: text2 };
     if (value !== null) cell.value = value;
     const url = safeUrl2(raw.url ?? raw.href);
@@ -8554,17 +8557,19 @@ function readCells(row, columns, labels2, aggregates) {
     if (numeric || aggregates.some((a) => a.column === column.id)) {
       if (!isObject2(nested)) candidates.push({});
       const result = matches.some((m) => m.owners.length > 1) ? gap("conflict") : numericCell(candidates, column);
-      const notes = numeric ? candidates.flatMap((item) => {
-        if (!isObject2(item)) return [];
-        return cellString(item.text, item.label) ?? [];
-      }) : [];
-      if (notes.length) result.note = notes.join("\n");
-      if (numeric && result.gap) {
-        const qualification = isObject2(value) ? cellString(value.text, value.label, value.value, value.number) : cellString(value);
-        cells[column.id] = qualification ? { ...result, qualification } : result;
+      if (numeric) {
+        const notes = /* @__PURE__ */ new Set();
+        for (const item of candidates) {
+          const note = result.gap ? cellWords(item) : isObject2(item) && cellString(item.text, item.label);
+          if (note) notes.add(note);
+        }
+        if (notes.size) result.note = [...notes].join("\n");
+        const qualification = result.gap && cellWords(value);
+        if (qualification) result.qualification = qualification;
+        cells[column.id] = result;
         return;
       }
-      const display = !numeric && result.gap ? readStructuredCell(value, column) : null;
+      const display = result.gap ? readStructuredCell(value, column) : null;
       cells[column.id] = display ? { ...display, value: void 0, gap: result.gap } : result;
     } else {
       const cell = readStructuredCell(value, column);
