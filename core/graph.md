@@ -29,11 +29,21 @@ Pass this request to `show_blocks` using its existing array of open objects:
 
 Use one graph on a fresh board without other options. This is a request to publish the whole board,
 not a block to nest or mix with other types. Text-only calls return the equivalent directly without saving.
-The request isn't advertised in the model menu. The tool currently draws only `dependency`.
+The request isn't advertised in the model menu. The tool draws `dependency` and `state` graphs.
 
 Both renderers show one row per prerequisite or leaf. Follow each arrow to a dependent, then find its
 row by ID. Multiple arrows to `ship` mean multiple requirements, not multiple releases. **Full graph data**
 opens the generated text and exact source JSON, even if drawing fails. The disclosure doesn't persist.
+
+## Decide whether an order can ship
+
+An approved order has a new address. Send it back to Review. A quantity change also sends it back,
+but pending evidence keeps it in Review. Shipped and Cancelled end the process for different reasons.
+
+Use the `order` graph in [the fixtures](../tests/fixtures/graphs.json) as the `graph` value in the
+`show_blocks` request above. Each state has its own heading. Read each condition under that heading,
+then follow the arrow to the named state. **Stay in** marks a self-loop. **Full graph data** lists all
+six rules in source order alongside the JSON. These rules describe possible moves, not recorded events.
 
 ## Publish from Python
 
@@ -70,6 +80,12 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
   Optional `failed` names one known job by ID. Its downstream jobs are those reachable by following one
   or more arrows. Downstream does not mean a job ran or failed. A cycle label requires a path back to the
   same ID. Without `failed`, the original text stays unchanged and the drawing doesn't infer a failure.
+- **state** uses the same `nodes` and ID rules. `initial` names one starting ID. `terminals` lists exactly
+  the IDs without outgoing transitions, once each. An empty list means the process has no terminal states.
+  Each entry in the nonempty `transitions` list is `[from, to, condition]`, for example
+  `["ready", "check", "Address changed"]`. Both endpoints must exist. The condition is literal plain text,
+  never evaluated. The triple must be unique. The same endpoints may have several conditions. The diagram
+  shows all supplied states, even disconnected ones. It does not check reachability or choose between rules.
 - **series** requires one `unit` and nonempty `points`. A point has `at` (a real UTC instant in
   `YYYY-MM-DDTHH:MM:SSZ`, strictly increasing, no ties) and `value`. The instant identifies the sample.
   Hours range from `00` to `23`. Write midnight as `00:00:00Z` on the new date, never `24:00:00Z` on the old one.
@@ -89,7 +105,7 @@ projection for a new kind, not the storage layout. Change schema for incompatibl
 ## Why two files
 
 [Legacy reopens](../spikes/rollback/README.md) showed that unknown blocks can disappear, history expires and
-checklist state can depend on a prior revision. Neither history nor state is a source archive. Both schema 2
+checklist state can depend on a prior revision. Neither history nor state is a source archive. All schema 2
 kinds use the existing `plugin-data/hermes-genui` namespace and create-only writer. No settings change.
 
 ```mermaid
@@ -142,5 +158,5 @@ a fresh address. If the source is invalid or missing, use a verified backup in i
 
 Run [the isolated checks](../tests/isolated-install.md) with `tests/core/test_graph.py` and
 `tests/test_standalone_graph.py` for migration failure, route parity and both shipped renderer entries.
-The [rollback check](../spikes/rollback/README.md) also reads the same dependency fixture in 0.5.0 and 0.4.1.
+The [rollback check](../spikes/rollback/README.md) also reads the dependency and order fixtures in 0.5.0 and 0.4.1.
 These are browser and API controls, not installed-client sign-off.

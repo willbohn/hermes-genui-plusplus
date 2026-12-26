@@ -24,6 +24,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   data alongside ordinary text. Older readers can use the text alone.
 - [Dependency boards](core/graph.md#decide-what-to-retry) show which jobs depend on a failed build.
   Desktop and standalone renderers distinguish cycles from shared dependencies and show the full source on request.
+- [State diagrams](core/graph.md#decide-whether-an-order-can-ship) show when an order returns to review,
+  stays there or reaches a terminal state. Older readers get each condition with its origin and destination.
 - [Structured table examples](tests/table-contract.md) define when to show a total, label a subtotal or withhold
   the amount.
 

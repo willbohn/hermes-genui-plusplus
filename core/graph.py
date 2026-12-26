@@ -39,7 +39,15 @@ class Series(Header):
     points: list[Point]
 
 
-Graph = DependencyGraph | Series
+class StateGraph(Header):
+    kind: Literal["state"]
+    nodes: list[Node]
+    initial: str
+    terminals: list[str]
+    transitions: list[list[str]]
+
+
+Graph = DependencyGraph | Series | StateGraph
 Block = dict[str, object]
 
 
@@ -51,19 +59,55 @@ def _words(value: object) -> str:
     return value
 
 
-def _dependencies(graph: DependencyGraph) -> list[str]:
-    nodes, edges = graph["nodes"], graph["edges"]
+def _node_ids(nodes: list[Node], edges: list[list[str]]) -> set[str]:
     if (not isinstance(nodes, list) or not nodes or not isinstance(edges, list) or not edges
             or len(nodes) + len(edges) > MAX_BLOCKS - 3):
-        raise ValueError("Expected jobs and edges within the board limit")
+        raise ValueError("Expected nodes and edges within the board limit")
     ids: set[str] = set()
     for node in nodes:
         if not isinstance(node, dict) or set(node) != {"id", "label"}:
-            raise ValueError("Expected a job id and label")
+            raise ValueError("Expected a node id and label")
         key = node["id"]
         if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,39}", key) or key in ids:
-            raise ValueError("Invalid or duplicate job id")
+            raise ValueError("Invalid or duplicate node id")
         ids.add(key)
+    return ids
+
+
+def _states(graph: StateGraph) -> list[str]:
+    nodes, edges = graph["nodes"], graph["transitions"]
+    ids = _node_ids(nodes, edges)
+    initial, terminals = graph["initial"], graph["terminals"]
+    if not isinstance(initial, str) or initial not in ids:
+        raise ValueError("Expected a known initial state")
+    if (not isinstance(terminals, list) or len(terminals) > len(ids)
+            or not all(isinstance(key, str) and key in ids for key in terminals)
+            or len(set(terminals)) != len(terminals)):
+        raise ValueError("Expected distinct terminal state ids")
+    seen: set[tuple[str, str, str]] = set()
+    for edge in edges:
+        if (not isinstance(edge, list) or len(edge) != 3
+                or not all(isinstance(key, str) and key in ids for key in edge[:2])):
+            raise ValueError("Expected two known state ids and a condition")
+        a, b, condition = edge
+        # Address and quantity changes can both send the same order back to review.
+        transition = (a, b, _words(condition))
+        if transition in seen:
+            raise ValueError("Duplicate transition")
+        seen.add(transition)
+    if set(terminals) != ids - {a for a, _, _ in edges}:
+        raise ValueError("Terminal ids must match the states without exits")
+    lines: list[str] = []
+    for node in nodes:
+        key = node["id"]
+        role = (" (initial)" if key == initial else "") + (" (terminal)" if key in terminals else "")
+        lines.append(f"State {key}{role}: {_words(node['label'])}")
+    return lines + [f"From {a} to {b} when: {condition}" for a, b, condition in edges]
+
+
+def _dependencies(graph: DependencyGraph) -> list[str]:
+    nodes, edges = graph["nodes"], graph["edges"]
+    ids = _node_ids(nodes, edges)
     failed = graph.get("failed")
     if "failed" in graph and (not isinstance(failed, str) or failed not in ids):
         raise ValueError("Expected a known failed job id")
@@ -127,6 +171,8 @@ def project(raw: object) -> list[Block]:
     common = {"schema", "kind", "finding", "caveat", "source"}
     if raw.get("kind") == "dependency" and set(raw) - {"failed"} == common | {"nodes", "edges"}:
         details = _dependencies(cast(DependencyGraph, raw))
+    elif raw.get("kind") == "state" and set(raw) == common | {"nodes", "initial", "terminals", "transitions"}:
+        details = _states(cast(StateGraph, raw))
     elif raw.get("kind") == "series" and set(raw) == common | {"unit", "points"}:
         details = _series(cast(Series, raw))
     else:
