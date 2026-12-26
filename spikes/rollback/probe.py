@@ -185,7 +185,8 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
     app = FastAPI()
     app.include_router(api.router)
     with TestClient(app) as http, sync_playwright() as playwright:
-        executable = None if "PLAYWRIGHT_BROWSERS_PATH" in os.environ else shutil.which("chromium")
+        executable = shutil.which("chromium") or shutil.which("google-chrome")
+        assert executable, "Install Chromium or Google Chrome with sandbox support"
         browser = playwright.chromium.launch(executable_path=executable, chromium_sandbox=True)
         print(f"GenUI {release}, Chromium {browser.version}, cold={cold}, reviewed={reviewed}", flush=True)
         note = REVIEW if reviewed else "Initial note"
@@ -327,8 +328,6 @@ def main() -> None:
             work = Path(tmp)
             env = {"PATH": os.environ["PATH"], "HOME": tmp, "HERMES_HOME": str(work / "profile"),
                    "TMPDIR": tmp, "HERMES_PLATFORM": "desktop"}
-            if "PLAYWRIGHT_BROWSERS_PATH" in os.environ:
-                env["PLAYWRIGHT_BROWSERS_PATH"] = os.environ["PLAYWRIGHT_BROWSERS_PATH"]
             archive = subprocess.check_output(["git", "archive", commit, "--prefix=hermes_genui/"], cwd=REPO, env=env)
             with tarfile.open(fileobj=io.BytesIO(archive)) as files:
                 assert files.pax_headers["comment"] == commit
