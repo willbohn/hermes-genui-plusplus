@@ -483,7 +483,8 @@ not a claim that Conduit or other dashboard apps already support it.
   graph and blocks, including the initial note and full table, in `plusplus/<board-id>/1.json`. The file also stores
   a hash of the store path, a publication ID, the board ID, revision and checksum. It can outlast board edits,
   history expiry or an interrupted save. The revision and checksum travel with the board in JSON downloads.
-  Ordinary chat tools do not create these files. The storage API makes no network calls.
+  If the author supplies a revised note before sharing, the original board also enters normal local version history.
+  Ordinary chat tools do not create these report sources. The storage API makes no network calls.
 - **Photo URLs** (`photo-urls.txt`): the URLs `find_photos` returned, plus https image URLs returned by Hermes's own
   `image_generate`. Local file paths are never recorded. These are the only images a block may draw.
 - **The advanced rendering gate** (`render-capability.json`): for each model that drew a widget or ran
