@@ -87,7 +87,7 @@ def _create(path: Path, raw: bytes) -> None:
 
 
 def publish(root: Path, graph: Dependency | Graph, blocks: list[Block] | None = None, *,
-            reviewed_note: str | None = None) -> str:
+            reviewed_note: str | None = None, peers: tuple[Path, ...] = ()) -> str:
     """Publish a graph. Only schema 1 takes caller-authored blocks and a revised note.
 
     Supply both versions when the author revised the note before sharing. The original renderers
@@ -109,7 +109,7 @@ def publish(root: Path, graph: Dependency | Graph, blocks: list[Block] | None = 
         _validate(graph, [*blocks[:2], {"type": "text", "text": reviewed_note}, blocks[3]])
     if root.is_symlink() or (root.parent / "plusplus").is_symlink():
         raise ValueError("Expected a local report store")
-    board_id = store._unused_id([root])
+    board_id = store._unused_id([root, *peers])
     # Legacy history and answers are keyed only by address, even if the board itself was lost.
     for path in (store.history_path(board_id, root), root / f"{board_id}.state.json"):
         if path.exists() or path.is_symlink():

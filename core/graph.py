@@ -3,7 +3,7 @@
 import math
 import re
 from datetime import datetime
-from typing import Literal, TypedDict, cast
+from typing import Literal, NotRequired, TypedDict, cast
 
 from ..blocks.common import MAX_STRING
 from .check import MAX_BLOCKS
@@ -25,6 +25,7 @@ class DependencyGraph(Header):
     kind: Literal["dependency"]
     nodes: list[Node]
     edges: list[list[str]]
+    failed: NotRequired[str]
 
 
 class Point(TypedDict):
@@ -56,7 +57,6 @@ def _dependencies(graph: DependencyGraph) -> list[str]:
             or len(nodes) + len(edges) > MAX_BLOCKS - 3):
         raise ValueError("Expected jobs and edges within the board limit")
     ids: set[str] = set()
-    lines: list[str] = []
     for node in nodes:
         if not isinstance(node, dict) or set(node) != {"id", "label"}:
             raise ValueError("Expected a job id and label")
@@ -64,7 +64,9 @@ def _dependencies(graph: DependencyGraph) -> list[str]:
         if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,39}", key) or key in ids:
             raise ValueError("Invalid or duplicate job id")
         ids.add(key)
-        lines.append(f"Job {key}: {_words(node['label'])}")
+    failed = graph.get("failed")
+    if "failed" in graph and (not isinstance(failed, str) or failed not in ids):
+        raise ValueError("Expected a known failed job id")
     seen: set[tuple[str, str]] = set()
     for edge in edges:
         if (not isinstance(edge, list) or len(edge) != 2
@@ -74,8 +76,22 @@ def _dependencies(graph: DependencyGraph) -> list[str]:
         if (a, b) in seen:
             raise ValueError("Duplicate dependency")
         seen.add((a, b))
-        lines.append(f"{a} must finish before {b}")
-    return lines
+    # Start with nonempty paths: a job reaches itself only on a cycle, not at a shared join.
+    paths = {key: {b for a, b in edges if a == key} for key in ids}
+    for via in ids:
+        for targets in paths.values():
+            if via in targets:
+                targets.update(paths[via])
+    lines: list[str] = []
+    for node in nodes:
+        key = node["id"]
+        status = ""  # Preserve the exact original projection when no failure is supplied.
+        if failed:
+            impact = "downstream" if key in paths[failed] else f"no path from {failed}"
+            status = "failed" if key == failed else impact
+            status = f" ({status}{', cycle' if key in paths[key] else ''})"
+        lines.append(f"Job {key}{status}: {_words(node['label'])}")
+    return lines + [f"{a} must finish before {b}" for a, b in edges]
 
 
 def _series(graph: Series) -> list[str]:
@@ -109,7 +125,7 @@ def project(raw: object) -> list[Block]:
     if not isinstance(raw, dict) or type(raw.get("schema")) is not int or raw["schema"] != 2:
         raise ValueError("Unsupported graph schema")
     common = {"schema", "kind", "finding", "caveat", "source"}
-    if raw.get("kind") == "dependency" and set(raw) == common | {"nodes", "edges"}:
+    if raw.get("kind") == "dependency" and set(raw) - {"failed"} == common | {"nodes", "edges"}:
         details = _dependencies(cast(DependencyGraph, raw))
     elif raw.get("kind") == "series" and set(raw) == common | {"unit", "points"}:
         details = _series(cast(Series, raw))

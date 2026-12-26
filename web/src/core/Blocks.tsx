@@ -26,6 +26,8 @@
 // which draws nothing while no panel is open. Details read left whatever the board's placement (InfoContent.tsx
 // sets the board's voices back to unsaid, core/boardAlign.tsx).
 import { Component as ReactComponent, Fragment, useContext, useEffect, useRef, type ErrorInfo, type ReactNode } from "react";
+import type { Graph } from "../graphs/read";
+import { Diagram, GraphBoard } from "../graphs/GraphBoard";
 import { installWheelPassthrough } from "../host/wheel";
 import { FlowLightBoard } from "../blocks/flow/highlight";
 import { REGISTRY, type Block } from "../registry";
@@ -88,7 +90,7 @@ function InfoCorner({ block, children }: { block: Block; children: ReactNode }) 
 /** Catches a block that throws while drawing: it becomes a one-line note, and the block and error are logged, so the
  *  board can be turned into a test case. Its siblings and the blocks around its container still draw.
  *  [text "Before", kpis with items: null, text "After"] → Before · "This part couldn't be drawn." · After */
-class Contained extends ReactComponent<{ block: Block; children: ReactNode }, { failed: boolean }> {
+class Contained extends ReactComponent<{ block: Block | { type: "graph" }; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -156,8 +158,8 @@ function Placed({ block }: { block: Block }) {
   );
 }
 
-export function Blocks({ blocks, boardAlign, boardTextAlign, live, boardFollowUps }: {
-  blocks: Block[]; boardAlign?: Align; boardTextAlign?: Align; live?: boolean; boardFollowUps?: FollowUp[];
+export function Blocks({ blocks, graph, boardAlign, boardTextAlign, live, boardFollowUps }: {
+  blocks: Block[]; graph?: Graph; boardAlign?: Align; boardTextAlign?: Align; live?: boolean; boardFollowUps?: FollowUp[];
 }) {
   // A board that SHOWS a source block has already said where its data came from — that block draws in the
   // flow, right above this quiet line, so repeating its words under it was a duplicate, not provenance
@@ -178,7 +180,13 @@ export function Blocks({ blocks, boardAlign, boardTextAlign, live, boardFollowUp
       <DrawBlocks.Provider value={drawAll}>
         <InfoBoard boardRef={root}>
           <div className="hb-blocks" ref={root}>
-            <FlowLightBoard>{slotList(drawAll(blocks))}</FlowLightBoard>
+            <FlowLightBoard>
+              {graph ? (
+                <GraphBoard graph={graph} lines={slotList(drawAll(blocks))}>
+                  <Contained block={{ type: "graph" }}><Diagram graph={graph} /></Contained>
+                </GraphBoard>
+              ) : slotList(drawAll(blocks))}
+            </FlowLightBoard>
             {!!boardFollowUps?.length && <FollowUps items={boardFollowUps} />}
             {(parts.length > 0 || live === true) && <ProvenanceFooter parts={parts} live={live} />}
             <BoardInfoPanel />

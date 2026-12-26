@@ -1,6 +1,7 @@
 // Reading stored blocks: JSON from the plugin's store → blocks the drawing code can draw. Each type's own reader
 // in blocks/<type>/read.ts, with a comment and a worked example, listed in registry.tsx. The rule throughout:
 // drop what doesn't fit and note why; never show broken data.
+import { readGraph, type Graph } from "../graphs/read";
 import { REGISTRY, type Block } from "../registry";
 import { insideDetails, leftOutOfDetails, readItemInfo } from "./info/read";
 import { NO_OWN_INFO } from "./info/types";
@@ -30,7 +31,7 @@ export type FollowUp = { label: string; run: string };
  *   → {blocks: [{type: "heading", text: "Day 1"}], dropped: [{path: "1", why: 'unknown type "weather"'}]}
  */
 export function readBlocksNoted(data: unknown): {
-  blocks: Block[]; dropped: Diagnostic[];
+  blocks: Block[]; dropped: Diagnostic[]; graph?: Graph;
   version?: number; updatedAt?: string; links?: BoardLink[]; followUps?: FollowUp[];
   align?: Align; textAlign?: Align;
 } {
@@ -65,10 +66,14 @@ export function readBlocksNoted(data: unknown): {
     });
   }
   const noted: {
-    blocks: Block[]; dropped: Diagnostic[];
+    blocks: Block[]; dropped: Diagnostic[]; graph?: Graph;
     version?: number; updatedAt?: string; links?: BoardLink[]; align?: Align; textAlign?: Align;
     followUps?: FollowUp[];
   } = { blocks, dropped: top.dropped };
+  if (data && typeof data === "object" && "pp_graph" in data && "blocks" in data && !("type" in data)) {
+    const graph = readGraph(data.pp_graph);
+    if (graph && !top.dropped.length && blocks.length > 3 && blocks.every(b => b.type === "text")) noted.graph = graph;
+  }
   if (boardVersion !== undefined) noted.version = boardVersion;
   if (boardUpdatedAt !== undefined) noted.updatedAt = boardUpdatedAt;
   if (boardLinks !== undefined) noted.links = boardLinks;
