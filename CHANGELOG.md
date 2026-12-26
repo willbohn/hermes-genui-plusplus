@@ -15,6 +15,12 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - [Structured table examples](tests/table-contract.md) define when to show a total, label a subtotal or withhold
   the amount. These are shared test cases, not a change to the renderers.
 
+### Fixed
+
+- When a dependency report's note changes before sharing, the local publisher can now save both revisions.
+  The original native renderers then restore checklist ticks even after those revisions expire. This does not
+  repair older boards with missing history.
+
 ## 0.5.0 — details behind every item, and many more charts
 
 A board stays a clean summary, and everything else waits one tap away. Most of the chart work and many of the fixes

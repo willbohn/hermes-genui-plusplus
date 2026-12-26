@@ -1,6 +1,6 @@
 # Recover a dependency report after a legacy edit
 
-**One report survives note edits if the editor retains the marked fallback block.** Both original releases lose the visible ticks on a first reopen after revision 1 expires. The saved ticks remain on disk. This is a local storage test, not a migration or release approval.
+**Both legacy renderers restored the ticks after history expired when the author revised the note before sharing.** The original graph and the latest edited note survived too. With only one revision before the first click, a cold reopen still loses the visible ticks. This test covers one dependency report in a substitute host, not a client switch or release approval.
 
 ## Reproduce locally
 
@@ -24,13 +24,22 @@ env -i PATH="$PATH" HOME="$d" HERMES_HOME="$d/profile" TMPDIR="$d" UV_CACHE_DIR=
 
 ## Observations in offline Chromium 159
 
-- One `blocks` registration per isolated plugin. The board showed “Build must finish before Test and Package. Timing unknown.” A click on **Confirm retry** saved alongside **Inspect logs**. The board bytes did not change. The JSON download matched the legacy board, including its binding but no graph.
-- Each edit read the original API's blocks, changed only the note and passed the list to `show_blocks(target=…)`. The block-level marker survived. At revision 2 the API still returned the exact legacy board at `?version=1`, including all 30 rows and the final qualification beyond character 500. That version's Markdown returned 12 rows and reported 18 more. The long cell was in row 30, so this does not isolate cell clipping.
-- At revision 10 the archive held only revisions 2 through 9. Both JSON and Markdown requests for revision 1 returned 404. A separate store-only case with 180 KiB of text per revision evicted revision 1 by revision 4. These are expected retention limits, not evidence of damage to existing users' boards.
-- A fresh ++ reader recovered the exact graph and original blocks, including all rows and `FINAL QUALIFICATION`, alongside the revision 10 note. All plugin data files were byte-identical before and after the read. The source, saved ticks, separate old board, dashboard spec and synthetic settings survived. A further legacy rewrite using identical visible fallback text without the marker left the board readable and the original separately recoverable, with no automatic attachment.
-- With only the synthetic source file moved aside, the same revision 1 read in a fresh process returned a warning and no source. The intact table in the live board did not count as a complete report. The revision 10 note and ticks remained unchanged.
-- **Cold display limitation:** reopening at revision 2 added an identity key for both ticks. Both displayed at revision 10. Skipping all intermediate opens left only `{"1":[0,1]}`. The ++ read succeeded before any reopen. Both legacy renderers then requested the missing revision 1 and showed both boxes unchecked. Neither the UI nor the ++ reader erased the saved values.
-- On v0.5.0 only, the standalone snapshot included the ticks at revision 1 but returned empty state at revision 2. The page route refused `?version=1` with 409. The saved ticks still existed on disk. This separate preview path is not a Webapp sign-off.
+Each release registered one `blocks` directive. Both displayed “Build must finish before Test and Package. Timing unknown.” The probe started without saved answers, clicked **Inspect logs** and **Confirm retry**, and checked each PUT. The board and history stayed unchanged. The downloaded JSON matched the published legacy board, including its binding but no graph.
+
+| First interaction | First PUT key | Intermediate opens | First open after eviction, both pins |
+| --- | --- | --- | --- |
+| Original note (v1) | `1` | None | v10 requested missing v1 and showed neither tick. Both remained on disk. |
+| Original note (v1) | `1` | v1 and v2 | v2 added an identity key. Both ticks showed at v10. |
+| Revised note (v2) | `k:` identity | None | Both ticks showed at v11 without a history request. |
+| Revised note (v2) | `k:` identity | v2 and v3 | Both ticks showed at v11 without a history request. |
+
+`host/BlockTag.tsx` marks a board as updated before drawing v2 or later. `core/blockState.ts` then saves clicks under the checklist's identity, not its position. `blocks/checklist/savedState.ts` reads that key directly for an unchanged checklist. To migrate a positional answer, it needs v1 and a continuous trail of revisions. Merely retaining the state file cannot replace that trail.
+
+- For each of nine edits, the probe read the legacy API's blocks, changed only the note and called the original `show_blocks(target=…)`. The marker survived. After the first edit, `?version=1` returned the exact original board. Legacy Markdown showed 12 rows and reported 18 more. The long cell was in row 30, so this does not isolate cell clipping.
+- At v11 only v3 through v10 remained. Both JSON and Markdown returned 404 for v1 and v2. The v1 control reached v10 with only v2 through v9 left. A separate store test with 180 KiB per revision lost v1 by v4.
+- A fresh ++ reader recovered the exact graph, all 30 original rows and `FINAL QUALIFICATION` beyond character 500 alongside the latest note. Reads left every plugin data file byte-identical. Moving the source aside produced a warning and no original despite an intact live table. Rebuilding the fallback from identical prose without its marker also prevented attachment.
+- After the v11 reopen, unticking **Inspect logs** saved `[1]` under the same renderer-generated key. Only **Confirm retry** was checked on the next open. The fresh reader verified the latest state again. Reversing the items or replacing them with two **Inspect logs** entries showed no ticks and detached the graph. Neither edit reassigned the answer. The original source, old board, dashboard spec and settings stayed byte-identical.
+- The v0.5.0 standalone snapshot still omits state on edited boards, including a first view at v2. It included v1 ticks in the control. The page route refused `?version=1` with 409. This separate preview path is not a Webapp sign-off.
 
 ## Where the report lives
 
@@ -51,7 +60,8 @@ Keep the same address and ordinary readable blocks, with caveats visible. Keep t
 ```mermaid
 flowchart LR
   P[publish] -->|first, create only| S[plusplus/id/1.json]
-  P -->|then, marked fallback| B[blocks/id.json]
+  P -->|if revised, archive actual draft| H[blocks/id.versions.json]
+  P -->|last, marked fallback| B[blocks/id.json]
   L[Legacy editor] -->|replace board| B
   S --> R[read]
   B --> R
@@ -60,10 +70,14 @@ flowchart LR
 
 `publish(root, graph, blocks)` accepts one dependency report shape. The source holds the graph and complete initial blocks. Its digest covers a random publication ID, the resolved store path hash, board ID, source revision and content. The first text block carries `pp_source` with the revision and digest. `read(root, board_id, revision=1)` accepts only the original projection or a versioned sibling-note edit. A move to a different profile path fails closed. This checks consistency, not authenticity or every intervening edit. An exact replay of a previously marked projection at the same address is indistinguishable after eviction.
 
-The writer verifies private temporary files, then uses local hard links to publish without replacement. Publishing the board commits the pair. A failed board write leaves an unpublished source. `original(root, board_id, revision=1)` retrieves a verified source separately, even without a board. Never replay it over the live board. `tests/core/test_dependency_report.py` injects failures at both links and an address collision. This tests process-level failure, not power loss or a concurrent legacy writer.
+When there is a real edit before sharing, call `publish(root, graph, blocks, reviewed_note="Hold retry pending log review")` with the actual original blocks. The writer stages the draft privately, runs `store.update` with the new note, and publishes the resulting history before making v2 visible. The original source stays at revision 1. A blank or repeated note is not a revision. Without an edit, omit `reviewed_note`. Never manufacture an edit to obtain identity keys.
+
+The writer verifies private temporary files, then uses local hard links to publish without replacement. Publishing the board commits the pair. An interruption before the final link may leave an unpublished source and draft history. Retry with a new address. `original(root, board_id, revision=1)` retrieves a verified source separately, even without a board. Never replay it over the live board. `tests/core/test_dependency_report.py` injects failures at both links and an address collision. This tests process-level failure, not power loss or a concurrent legacy writer.
 
 On return, preserve the latest legacy text and state. Offer the original separately if association is uncertain. A removed graph must not silently reappear. If the requested source is missing, corrupt or ambiguous, keep the readable board, warn and refuse a complete export. Never substitute the latest version, a preview or a stale backup. Before migration, back up the owning profile's plugin data and settings. If verification fails, stop writes, retain both pre-switch and post-edit copies, restore into a separate temporary home and reconcile by revision before any switch.
 
 **Scope:** This is an internal Python API, not a registered tool or download route. It requires a trusted local profile directory and a filesystem with hard links and directory sync. A collision with existing state or history stops publication. The caller supplies the graph and matching prose. The reader checks their stored association, not the truth of the prose.
+
+If old ticks disappear, stop before clicking again. Preserve the state file with both copies. For a v1 board, reopen a backup with the complete revision trail in isolation and verify the checklist and saved answers there. If the trail is missing or the checklist is ambiguous, ask the owner to confirm each item. Never copy ticks by position or overwrite a later untick. Identical checklist blocks can share the same words and differ only by occurrence. The ++ reader rejects an extra block, but this is not proof that a legacy client can distinguish twins.
 
 **Not verified:** actual Desktop or Webapp installation, same-chat routing, uninstall retention, ++ rendering, complete exports or all eight graph types.
