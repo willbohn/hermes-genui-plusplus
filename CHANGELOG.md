@@ -14,6 +14,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   Its optional Mermaid diagram uses generated node IDs and a readable key.
 - An experimental local reader can recover a dependency report's original graph and full table alongside later
   note edits. It warns and returns no source if it cannot verify the association. Legacy downloads are unchanged.
+- [Structured table examples](tests/table-contract.md) define when to show a total, label a subtotal or withhold
+  the amount. These are shared test cases, not a change to the renderers.
 
 ### Fixed
 
