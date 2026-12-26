@@ -46,13 +46,29 @@ def test_graph_without_drawing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert not list(tmp_path.iterdir())
 
 
+def test_sequence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "blocks"
+    monkeypatch.setattr(reports.store, "default_root", lambda: root)
+    monkeypatch.setattr(reports.store, "profile_stores", lambda: [])
+    params = {"blocks": [{"type": "graph", "graph": cases["sequence"]}]}
+    expected = "\n\n".join(cases["sequenceText"])
+    monkeypatch.setattr(tools.show_blocks.surface, "can_draw", lambda **kwargs: False)
+    assert show(params) == expected
+    assert not list(tmp_path.iterdir())
+    monkeypatch.setattr(tools.show_blocks.surface, "can_draw", lambda **kwargs: True)
+    result = show(params)
+    assert reports.read(root, stored_id(result), revision=1).source.graph == cases["sequence"]
+    assert fallback.replace_tags(result.splitlines()[-1]) == expected
+
+
 def test_refused_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(reports.store, "default_root", lambda: tmp_path / "blocks")
     for params in [
         {"blocks": [request_block], "target": "12345678"},
         {"blocks": [request_block, request_block]},
         {"blocks": [{**request_block, "extra": 1}]},
-        *({"blocks": [{"type": "graph", "graph": cases[key]}]} for key in ("series", "malformed", "unknown")),
+        *({"blocks": [{"type": "graph", "graph": cases[key]}]}
+          for key in ("series", "malformed", "unknown", "invalidSequence")),
     ]:
         assert show(params).startswith("Not drawn")
     assert not list(tmp_path.iterdir())
