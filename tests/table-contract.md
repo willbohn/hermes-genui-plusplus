@@ -1,0 +1,61 @@
+# Structured table totals
+
+The [shared examples](fixtures/table.corpus.json) specify the expected answers for numeric columns in
+structured object rows. They do not describe a shipped fix. In `mixed`, `{"cells":{"spend":{"value":1200}}}`
+and `{"spend":1800}` are two rows. Both must appear under **Spend**. The total is **$3,000**, never $1,200.
+
+## One amount per row and column
+
+- Use the declared column ID for aggregates. Trim it, replace each run outside `[A-Za-z0-9_-]` with `-`,
+  then lowercase it. `Net Spend` and `net-spend` refer to the same ID. Refuse missing or duplicate IDs
+  after normalization. Withhold an aggregate for an unknown ID rather than choosing a column by position.
+- Check both the row and its `cells` object for each column. Match a key by normalized ID or exact,
+  case-sensitive label. If one key matches two columns, mark a conflict for both. Ignore unrelated keys.
+  The outer `cells` key is the container, not a value. A malformed container counts as unreadable.
+- Read a scalar directly or use the object's `value` or `number`. Check both if present. `text` is for
+  display, never a source of amounts. Keep the column label and unit. Don't infer units from strings.
+- Accept finite JSON numbers and strings that match a decimal in full, within ±9,007,199,254,740,991. Trim spaces, tabs,
+  CR and LF. Allow an optional `+` or `-`, ASCII digits and an optional decimal point followed by digits.
+  Commas are optional thousands separators only (`1,200.50`, not `1,2`). No exponents in strings,
+  currency symbols, percentages, booleans, empty strings, arrays or partial parses. Compare amounts
+  before display rounding. The examples use small, exactly representable values, not a general money format.
+- A row with no matching key is `missing`. An explicit `null` is unknown, not zero. Ignore nulls if
+  another candidate exists. If only nulls remain, mark `null`. If every non-null candidate is invalid,
+  mark `unreadable`. Equal numeric candidates count once. Different numbers, or a number alongside
+  unreadable input, mean `conflict`. Neither key order nor nesting breaks ties. Identical **rows** count
+  separately. These rules apply to parsed objects, not repeated member names lost during JSON decoding.
+
+Keep every row and show gaps and conflicts where the amount would be. Do not turn a gap into zero or
+silently discard a row whose only cell is unknown.
+
+## Which rows count
+
+Chat and full downloads use all source rows, even when a preview ends early. A filtered view names the
+filter and uses every match across pages. A nonmatch isn't an omission. Clearing the filter restores the
+all-row result. `count` counts readable amounts, including zero. `omitted` counts the other rows in scope.
+Use `count` as the denominator for `avg`. Keep units for `sum`, `avg`, `min` and `max`, never for `count`.
+
+| Condition in scope | Status | What readers see |
+| --- | --- | --- |
+| Every row has an amount and at least one row matches | `total` | Full result for the named scope |
+| Some amounts, some gaps, no conflict | `subtotal` | **Subtotal**, readable count, denominator, omissions and reasons beside the result, even if the supplied label says “Total” |
+| Any conflict, no readable amounts or no matches | `withheld` | Reason and coverage, but no sum, average, minimum or maximum. A count of zero is not a sum of zero. |
+
+The same coverage warning applies to every partial statistic. For `filtered`, all shops give a $30 subtotal
+(3 of 4, 1 null). East gives a $20 subtotal (2 of 3, 1 null), west gives a $10 total (1 of 1), and north has
+no matches. If a surface cannot show the qualification, withhold the amount.
+
+## Run the examples
+
+From the repository root with pytest installed:
+
+```sh
+python -m pytest -c tests/pytest.ini --rootdir=tests tests/blocks/test_table_contract.py
+```
+
+The [test](blocks/test_table_contract.py) checks the raw examples against hand-written answers using decimal
+arithmetic. It does not exercise production readers. For Python, web and download tests, pass each `block`
+unchanged first. Compare the target column in source order with `cells` and the result with `all`. Repeat
+with the single aggregate's `op` set to `count`, `avg`, `min` and `max`, removing the optional sum label.
+For each `filters` entry, apply `query` and compare zero-based source `indices` and `expected`. The search
+words in these examples occur only in `shop`. Do not generate expected answers from either renderer.
