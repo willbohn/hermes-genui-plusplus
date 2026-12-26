@@ -41,17 +41,36 @@ def test_diagram_key_does_not_merge_jobs_or_emit_user_syntax(tmp_path: Path) -> 
     ]
 
 
-def test_isolated_job_and_self_loop(tmp_path: Path) -> None:
+@pytest.mark.parametrize("connected", [False, True])
+def test_four_jobs_with_a_self_loop_use_readable_arrow_rows(tmp_path: Path, connected: bool) -> None:
     root = tmp_path / "blocks"
+    edges = [["b", "b"], ["b", "t1"], ["b", "t2"], ["b", "end"]] if connected else [["t1", "t1"]]
     graph = {**CASES["valid"], "nodes": [*CASES["valid"]["nodes"], {"id": "end", "label": "%% click"}],
-             "edges": [["t1", "t1"]]}
+             "edges": edges}
     report = reports.read(root, reports.publish(root, graph), revision=1)
     output = importlib.import_module("hermes_genui.core.graph_visual")
     result = output.select(report)
-    assert "n4 = Job end: %% click" in result.text
-    assert result.data == b"flowchart TD\n  n1\n  n2\n  n3\n  n4\n  n2 --> n2"
+    assert result.format == "svg" and not result.warning
+    key = ["n1 = Job b: Build", "n2 = Job t1: Test", "n3 = Job t2: Test", "n4 = Job end: %% click"]
+    pairs = ["n1", "n1", "n1", "n2", "n1", "n3", "n1", "n4"] if connected else ["n2", "n2"]
+    # Only the local writer's output for this synthetic graph enters the parser.
+    image = ET.fromstring(result.data)
+    assert [el.text for el in image.findall("{*}text")] == key + pairs
+    assert len(image.findall("{*}path")) == len(edges)
+    directions = [f"{a} must finish before {b}" for a, b in edges]
+    assert result.text.splitlines() == [*CASES["fallback"][:3], *key, *directions]
+    plain = output.select(report, svg=False)
+    assert plain.data is None and plain.warning and plain.text == result.text
     with pytest.raises(ValueError):
         output.select(reports.Report(report.board, report.source, "detached"))
+
+
+def test_small_self_loop_keeps_isolated_jobs_in_mermaid(tmp_path: Path) -> None:
+    root = tmp_path / "blocks"
+    graph = {**CASES["valid"], "edges": [["t1", "t1"]]}
+    report = reports.read(root, reports.publish(root, graph), revision=1)
+    output = importlib.import_module("hermes_genui.core.graph_visual")
+    assert output.select(report).data == b"flowchart TD\n  n1\n  n2\n  n3\n  n2 --> n2"
 
 
 def test_zero_and_gap_survive_encoder_failure(tmp_path: Path) -> None:

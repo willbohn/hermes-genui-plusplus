@@ -21,6 +21,16 @@ reports = importlib.import_module("hermes_genui.core.dependency_report")
 visual = importlib.import_module("hermes_genui.core.graph_visual")
 CASES = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())
 
+# Compare the default export with the rejected diagram on the same four jobs.
+LOOPS = {
+    "isolated": ([["t1", "t1"]], ["n2", "n2"], "  n2 --> n2"),
+    "connected": (
+        [["b", "b"], ["b", "t1"], ["b", "t2"], ["b", "end"]],
+        ["n1", "n1", "n1", "n2", "n1", "n3", "n1", "n4"],
+        "  n1 --> n1\n  n1 --> n2\n  n1 --> n3\n  n1 --> n4",
+    ),
+}
+
 # Labels and marks share a 320 px drawing. These are hand-drawn format controls, not layout engines.
 SAMPLES = {
     "sequence": (
@@ -94,15 +104,29 @@ def measure(page: "Page", case: str, tmp_path: Path, renderer: str) -> None:
     from PIL import Image
 
     report = chosen = None
-    if case in ("valid", "series"):
+    if case not in SAMPLES:
         root = tmp_path / "blocks"
-        report = reports.read(root, reports.publish(root, CASES[case]), revision=1)
+        graph = CASES["valid"] if case in LOOPS else CASES[case]
+        if case in LOOPS:
+            graph = {**graph, "nodes": [*graph["nodes"], {"id": "end", "label": "%% click"}], "edges": LOOPS[case][0]}
+        report = reports.read(root, reports.publish(root, graph), revision=1)
         blocks = report.source.blocks
         chosen = visual.select(report)
-        diagram = chosen.data.decode() if chosen.format == "mermaid" else None
-        svg = visual.select(report, mermaid=False).data
-        labels = (["n1 = Job b: Build", "n2 = Job t1: Test", "n3 = Job t2: Test", "n1", "n2", "n1", "n3", "n3", "n1"]
-                  if case == "valid" else ["2028-02-29T23:59:59Z", "0 ms", "2028-03-01T00:00:00Z", "missing (ms)"])
+        key = ["n1 = Job b: Build", "n2 = Job t1: Test", "n3 = Job t2: Test"]
+        if case == "valid":
+            assert chosen.format == "mermaid"
+            diagram = chosen.data.decode()
+            svg = visual.select(report, mermaid=False).data
+            labels = [*key, "n1", "n2", "n1", "n3", "n3", "n1"]
+        else:
+            assert chosen.format == "svg" and not chosen.warning
+            svg = chosen.data
+            if case in LOOPS:
+                diagram = "flowchart TD\n  n1\n  n2\n  n3\n  n4\n" + LOOPS[case][2]
+                labels = [*key, "n4 = Job end: %% click", *LOOPS[case][1]]
+            else:
+                diagram = None
+                labels = ["2028-02-29T23:59:59Z", "0 ms", "2028-03-01T00:00:00Z", "missing (ms)"]
     else:
         labels, marks, diagram = SAMPLES[case]
         blocks = [{"type": "text", "text": s} for s in labels]
@@ -124,8 +148,8 @@ def measure(page: "Page", case: str, tmp_path: Path, renderer: str) -> None:
         }""", diagram)
         expected = {"valid": ["n1", "n2", "n3"], "state": ["Review", "Hold", "no", "fix"],
                     "sequence": ["A", "B", "A", "B", "1 call", "2 retry", "3 reply"]}
-        size = check_labels(page, expected[case])
-        if case == "sequence":
+        size = check_labels(page, ["n1", "n2", "n3", "n4"] if case in LOOPS else expected[case])
+        if case == "sequence" or case in LOOPS:
             assert size < 13  # Reject this default layout at phone width.
         else:
             assert size >= 13
@@ -147,7 +171,7 @@ def measure(page: "Page", case: str, tmp_path: Path, renderer: str) -> None:
         return buf.getvalue()
 
     webp, png = encode(svg, "webp"), encode(svg, "png")
-    if case in ("valid", "series"):
+    if case not in SAMPLES:
         assert report and chosen
         raster = visual.select(report, mermaid=False, svg=False, encode=encode)
         assert raster.format == "webp" and raster.data == webp and raster.text == chosen.text
@@ -165,7 +189,7 @@ def test_formats(renderer: str, tmp_path: Path) -> None:
     with sync_playwright() as runtime:
         browser = runtime.chromium.launch(executable_path=CHROME)
         requests: list[str] = []
-        for case in ("valid", "series", *SAMPLES):
+        for case in ("valid", "series", *LOOPS, *SAMPLES):
             page = browser.new_page(offline=True, viewport={"width": 375, "height": 812})
             page.on("request", lambda request: requests.append(request.url))
             measure(page, case, tmp_path, renderer)
