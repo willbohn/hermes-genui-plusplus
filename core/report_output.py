@@ -58,17 +58,29 @@ def dependency_appendix(report: Report) -> Appendix:
     """Render the original finding and directed edges, never a live preview or a detached source."""
     if report.source is None or report.warning is not None:
         raise ValueError("Verified original required")
-    finding = report.source.blocks[0]["text"]
-    if not isinstance(finding, str):
-        raise ValueError("Missing finding")
-    edges = report.source.graph["edges"]
-    ids: dict[str, str] = {}
-    for edge in edges:
-        for label in edge:
-            ids.setdefault(label, f"n{len(ids) + 1}")
-    lines = [f"Finding: {_literal(finding)}"]
-    lines.extend(f"{key}: {_literal(label)}" for label, key in ids.items())
-    lines.extend(f"{ids[a]} -> {ids[b]}" for a, b in edges)
+    graph = report.source.graph
+    if graph["kind"] != "dependency":
+        raise ValueError("Dependency graph required")
+    edges = graph["edges"]
+    if graph["schema"] == 1:
+        finding = report.source.blocks[0]["text"]
+        if not isinstance(finding, str):
+            raise ValueError("Missing finding")
+        ids: dict[str, str] = {}
+        for edge in edges:
+            for label in edge:
+                ids.setdefault(label, f"n{len(ids) + 1}")
+        lines = [f"Finding: {_literal(finding)}"]
+        lines.extend(f"{key}: {_literal(label)}" for label, key in ids.items())
+        lines.extend(f"{ids[a]} -> {ids[b]}" for a, b in edges)
+    else:
+        lines = [f"Finding: {_literal(graph['finding'])}", f"Caveat: {_literal(graph['caveat'])}",
+                 f"Source: {_literal(graph['source'])}"]
+        lines.extend(f"{node['id']}: {_literal(node['label'])}" for node in graph["nodes"])
+        lines.extend(f"{a} -> {b}" for a, b in edges)
+        # The schema 1 visual key is label-based and cannot represent isolated jobs or repeated labels.
+        text = "\n".join(lines)
+        return Appendix(text, f"## Dependencies\n\n~~~text\n{text}\n~~~\n", report_csv([["From", "To"], *edges]))
     text = "\n".join(lines)
     # Only our prefixes start lines, so even a label containing a fence cannot close this block.
     markdown = f"## Dependencies\n\n~~~text\n{text}\n~~~\n"

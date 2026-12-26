@@ -188,6 +188,20 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
         executable = os.environ["ROLLBACK_BROWSER"]
         browser = playwright.chromium.launch(executable_path=executable, chromium_sandbox=True)
         print(f"GenUI {release}, Chromium {browser.version}, cold={cold}, reviewed={reviewed}", flush=True)
+        if cold and reviewed:
+            cases = json.loads((REPO / "tests/fixtures/graphs.json").read_bytes())
+            graph_id = reports.publish(root, cases["valid"])
+            legacy = http.get(f"/blocks/{graph_id}").json()
+            assert not tool.check_blocks(legacy["blocks"])
+            assert "pp_graph" not in legacy
+            with browser.new_context(offline=True) as context:
+                page = context.new_page()
+                page.expose_function("requestPlugin", lambda path, method, body, session: http.get(path).json())
+                page.add_script_tag(path="driver.js")
+                page.evaluate("id => window.openBoard(id)", graph_id)
+                expect(page.locator(".hb-blocks .hb-text")).to_have_text(cases["fallback"])
+            assert reports.read(root, graph_id, revision=1).source.graph == cases["valid"]
+            print("  PASS schema 2 dependency fallback, exact source")
         note = REVIEW if reviewed else "Initial note"
         if reviewed:
             assert published["version"] == 2 and published["blocks"][2]["text"] == REVIEW

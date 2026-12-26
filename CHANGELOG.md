@@ -16,6 +16,9 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   Its optional Mermaid diagram uses generated node IDs and a readable key.
 - An experimental local reader can recover a dependency report's original graph and full table alongside later
   note edits. It warns and returns no source if it cannot verify the association. Legacy downloads are unchanged.
+- [Graph schema 2](core/graph.md) keeps job IDs separate from labels and missing readings separate from zero.
+  Readings use strictly increasing UTC timestamps with hours `00` to `23`. Both board routes return verified
+  data alongside ordinary text. Older readers can use the text alone.
 - [Structured table examples](tests/table-contract.md) define when to show a total, label a subtotal or withhold
   the amount.
 

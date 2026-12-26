@@ -509,6 +509,9 @@ not a claim that Conduit or other dashboard apps already support it.
   a hash of the store path, a publication ID, the board ID, revision and checksum. It can outlast board edits,
   history expiry or an interrupted save. The revision and checksum travel with the board in JSON downloads.
   If the author supplies a revised note before sharing, the original board also enters normal local version history.
+  The same store keeps [schema 2 graphs](core/graph.md) and their generated text. The current native board
+  response and standalone page include the verified graph (finding, caveat, source and job dependencies or
+  timed readings with units). A graph-only migration creates a new board and keeps the old report.
   Ordinary chat tools do not create these report sources. The storage API makes no network calls.
 - **Photo URLs** (`photo-urls.txt`): the URLs `find_photos` returned, plus https image URLs returned by Hermes's own
   `image_generate`. Local file paths are never recorded. These are the only images a block may draw.
