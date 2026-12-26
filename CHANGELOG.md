@@ -14,6 +14,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   The [disabled-cost test](tests/disabled-cost.md) checks the stand-in photo tool against a build without it.
 - The [dependency appendix](tests/report-output.md) keeps labels literal in text, Markdown, CSV, and a local SVG.
   Its optional Mermaid diagram uses generated node IDs and a readable key.
+- A [visual export selector](tests/visual-formats.md) keeps verified graph text readable without a renderer.
+  Offline examples compare Mermaid, SVG, lossless WebP and PNG at phone width.
 - An experimental local reader can recover a dependency report's original graph and full table alongside later
   note edits. It warns and returns no source if it cannot verify the association. Legacy downloads are unchanged.
 - [Graph schema 2](core/graph.md) keeps job IDs separate from labels and missing readings separate from zero.
