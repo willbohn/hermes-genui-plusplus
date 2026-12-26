@@ -1369,6 +1369,46 @@ class TestBoardFiles:
     def open_menu(self, cdp: CDP) -> None:
         click_until(cdp, MENU_BUTTON, "!!document.querySelector('.hb-export-menu')", scroll=".hb-tag > .hb-export")
 
+    def test_closed_and_filtered_downloads_keep_every_record(self) -> None:
+        notes = [f'Note {i}, "checked"' for i in range(1, 31)]
+        notes[-1] = "  " + "日" * 510 + "👩🏽\u200d💻\nA|B\tFINAL QUALIFICATION  "
+        records = [[f"record-{i:02}", note] for i, note in enumerate(notes, 1)]
+        table = {"type": "table", "filterable": True,
+                 "columns": [{"id": "id", "label": "ID"}, {"id": "note", "label": "Note"}],
+                 "rows": [{"cells": {"id": key, "note": {"text": text}}} for key, text in records]}
+        board = {"version": 2, "updated_at": "2026-11-18T09:00:00Z", "blocks": [
+            {"type": "section", "collapsed": True, "title": "Evidence", "children": [table]}]}
+        assert tf is not None
+        data = {**board, "__md__": {"2": tf.blocks_as_text(board["blocks"], limit=None)}}
+        with chrome_export_page(data, bundle(), door_off=False, chart_required=False,
+                                minimum_exports=0, narrow=True, dark=True) as (cdp, downloads):
+            wait_js(cdp, "!!document.querySelector('.hb-section-toggle')")
+            assert not cdp.js("!!document.querySelector('table')")
+            for filtered in (False, True):
+                if filtered:
+                    real_click(cdp, "document.querySelector('.hb-section-toggle').getBoundingClientRect()")
+                    wait_js(cdp, "document.querySelectorAll('tbody tr').length === 30")
+                    assert 'FINAL QUALIFICATION' not in cdp.js("document.querySelector('tbody').textContent")
+                    cdp.js("document.querySelector('input[type=search]').focus(), true")
+                    cdp.call("Input.insertText", text="record-01")
+                    wait_js(cdp, "document.querySelectorAll('tbody tr').length === 1")
+                    click_corner(cdp, 0)
+                    raw = wait_file_diag(cdp, downloads, "table.csv").decode("utf-8-sig")
+                    assert list(csv.reader(io.StringIO(raw))) == [["ID", "Note"], *records]
+                self.open_menu(cdp)
+                real_click(cdp, MENU_ITEM_2)
+                assert json.loads(wait_file_diag(cdp, downloads, "board-7f3a09bc.json")) == board
+                (downloads / "board-7f3a09bc.json").unlink()
+                self.open_menu(cdp)
+                real_click(cdp, MENU_ITEM_1)
+                report = wait_file_diag(cdp, downloads, "board-7f3a09bc.md").decode()
+                assert rest_calls(cdp)[-1] == "/blocks/7f3a09bc/markdown?version=2"
+                assert "more rows" not in report and "FINAL QUALIFICATION" in report
+                expected = [f"| {key} | {text} |" for key, text in records]
+                expected[-1] = expected[-1].replace("\nA|B\t", "&#10;A\\|B&#9;")
+                assert report.splitlines()[-30:] == expected
+                (downloads / "board-7f3a09bc.md").unlink()
+
     def test_mixed_rows_in_the_three_downloads(self) -> None:
         cases = json.loads((REPO / "tests/fixtures/table.corpus.json").read_text(encoding="utf-8"))
         board = {"blocks": [next(c["block"] for c in cases if c["name"] == "mixed")]}

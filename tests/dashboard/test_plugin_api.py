@@ -508,6 +508,30 @@ def test_markdown_answers_the_boards_own_text_whole(client, tmp_path):
     assert answer.json() == {"markdown": tf.blocks_as_text(board["blocks"], limit=None)}
 
 
+def test_plain_table_preview_is_not_a_download(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
+    load_plugin_package()
+    writer = importlib.import_module("hermes_genui.hooks.text_fallback")
+    http, api = client
+    note = "x" * 510 + " FINAL QUALIFICATION"
+    rows = [{"Record": f"record-{i}", "Note": note} for i in range(1, 31)]
+    blocks = [{"type": "table", "columns": ["Record", "Note"], "rows": rows}]
+    key = api.store.save(blocks, root=tmp_path)
+    preview = writer.blocks_as_text(blocks)
+    assert "18 more rows" in preview and "FINAL QUALIFICATION" not in preview
+    report = http.get(f"/blocks/{key}/markdown?version=1").json()["markdown"]
+    assert report.splitlines()[2:] == [f"| record-{i} | {note} |" for i in range(1, 31)]
+
+
+def test_explicitly_incomplete_download(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
+    http, api = client
+    blocks = [{"type": "text", "text": "Fallback", "pp_source": "1:missing"},
+              {"type": "table", "columns": ["Note"], "rows": [["saved fragment…"]], "truncated": True}]
+    key = api.store.save(blocks, root=tmp_path)
+    text = http.get(f"/blocks/{key}/markdown").json()["markdown"]
+    assert "Incomplete" in text and "original" in text and "saved fragment…" in text
+    assert "Fallback" in text and "1:missing" not in text
+
+
 def test_markdown_goes_uncapped_where_chat_would_cut(client, tmp_path):
     """A file is not one chat message: a board whose text passes LIMIT arrives WHOLE, with no more-note."""
     http, api = client

@@ -223,6 +223,26 @@ describe("the corner tap writes bytes the page already has", () => {
 });
 
 describe("the board menu — JSON from memory, Markdown from the ONE writer", () => {
+  it("names the snapshot and scope, and refuses empty Markdown", async () => {
+    const files = watchDownloads();
+    const t = await drawnTag([TABLE], { rest: async () => ({ markdown: "  " }) });
+    fireEvent.click(t.tag.querySelector(".hb-export")!);
+    const menu = t.tag.querySelector('[role="menu"]')!;
+    expect(menu.textContent).toContain("Board v1 · All saved rows");
+    expect(t.buttons()[0].title).toContain("CSV · All 2 rows · v1");
+    fireEvent.click(menu.querySelector("button")!);
+    await waitFor(() => expect(menu.textContent).toContain("Incomplete"));
+    expect(files).toEqual([]);
+  });
+
+  it("refuses a partial CSV when the reader dropped a row", async () => {
+    const files = watchDownloads();
+    const t = await drawnTag([{ ...TABLE, rows: [...TABLE.rows, [1, 2, 3]] }]);
+    fireEvent.click(t.buttons()[0]);
+    await waitFor(() => expect(t.tag.textContent).toContain("Incomplete CSV"));
+    expect(files).toEqual([]);
+  });
+
   it("Markdown asks the door exactly once and writes EXACTLY what the writer answered", async () => {
     const files = watchDownloads();
     const calls: string[] = [];
