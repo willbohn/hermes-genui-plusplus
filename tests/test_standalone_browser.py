@@ -654,7 +654,8 @@ RESPONSIVE_PROBE = """
       const doc = frame.contentDocument;
       const view = frame.contentWindow;
 
-      if (!doc || !view) return;
+      // Chromium can expose the srcdoc document before it creates the html element.
+      if (!doc?.documentElement || !view) return;
 
       const root = doc.getElementById("hb-standalone-root");
       diagnostic({
