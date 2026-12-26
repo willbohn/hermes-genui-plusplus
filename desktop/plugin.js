@@ -8555,7 +8555,7 @@ function readCells(row, columns, labels2, aggregates) {
       if (!isObject2(nested)) candidates.push({});
       const result = matches.some((m) => m.owners.length > 1) ? gap("conflict") : numericCell(candidates, column);
       const notes = numeric ? candidates.flatMap((item) => {
-        if (!isObject2(item) || !("value" in item || "number" in item)) return [];
+        if (!isObject2(item)) return [];
         return cellString(item.text, item.label) ?? [];
       }) : [];
       if (notes.length) result.note = notes.join("\n");
@@ -8650,14 +8650,17 @@ function readTable(raw, here, depth = 0, readChild) {
   const columnCount = columns.length;
   columns = keepFirst(columns, MAX_COLUMNS, here.at("columns"), "columns");
   const rows = [];
+  let ambiguous = false;
   rowsToRead.forEach((row, i) => {
-    const cells = readRow(row, columns, here.at("rows").at(i));
-    if (cells) rows.push(cells);
+    const result = readRow(row, columns, here.at("rows").at(i));
+    if (!result) return;
+    rows.push(result.cells);
+    ambiguous ||= result.ambiguous;
   });
   if (!rows.length) here.drop("table has no rows");
   const kept = keepFirst(rows, MAX_ROWS, here.at("rows"), "rows");
   const highlight = readHighlight(raw.highlight, columns, kept, here.at("highlight"));
-  const incomplete = rowsToRead.length !== kept.length || columnCount !== columns.length || raw.truncated === true || raw.incomplete === true;
+  const incomplete = ambiguous || rowsToRead.length !== kept.length || columnCount !== columns.length || raw.truncated === true || raw.incomplete === true;
   return clean({
     type: "table",
     columns,
@@ -8676,21 +8679,32 @@ function readColumns(list) {
 }
 function readRow(row, columns, here) {
   let cells;
+  let ambiguous = false;
   if (Array.isArray(row)) {
     cells = row;
-  } else if (row && typeof row === "object") {
-    cells = cellsByColumnName(row, columns);
+  } else if (isObject2(row)) {
+    const resolved = new Map(Object.entries(row));
+    const counts = /* @__PURE__ */ new Map();
+    for (const key of Object.keys(row)) {
+      const lower = key.toLowerCase();
+      counts.set(lower, (counts.get(lower) ?? 0) + 1);
+    }
+    for (const key of Object.keys(row)) {
+      if (columns.includes(key)) continue;
+      const lower = key.toLowerCase();
+      const matches = columns.filter((name) => name.toLowerCase() === lower);
+      if (!matches.length) continue;
+      if (matches.length === 1 && counts.get(lower) === 1) resolved.set(matches[0], row[key]);
+      else ambiguous = true;
+    }
+    cells = columns.map((name) => resolved.get(name));
   } else {
     return here.drop("row is not a list of cells");
   }
   if (cells.length > columns.length) return here.drop(`row has ${cells.length} cells, table has ${columns.length} columns`);
   const out = cells.map(cellText);
   while (out.length < columns.length) out.push("");
-  return out;
-}
-function cellsByColumnName(row, columns) {
-  const byLowerName = new Map(Object.entries(row).map(([k, v]) => [k.toLowerCase(), v]));
-  return columns.map((c) => byLowerName.get(c.toLowerCase()));
+  return { cells: out, ambiguous };
 }
 function cellText(v) {
   if (v === null) return "\u2013";
@@ -14071,7 +14085,10 @@ function cornerOf(block, tag) {
 function partialSnapshot(value) {
   if (Array.isArray(value)) return value.some(partialSnapshot);
   if (!value || typeof value !== "object") return false;
-  return "pp_source" in value || "truncated" in value && value.truncated === true || "incomplete" in value && value.incomplete === true || "blocks" in value && partialSnapshot(value.blocks) || "children" in value && partialSnapshot(value.children) || "tabs" in value && partialSnapshot(value.tabs);
+  if ("type" in value || "blocks" in value) {
+    if ("pp_source" in value || "truncated" in value && value.truncated === true || "incomplete" in value && value.incomplete === true) return true;
+  }
+  return Object.values(value).some(partialSnapshot);
 }
 function useExportChrome(args) {
   const { blocks, stored: stored3, boardId: boardId2, drawnVersion, getBoard, getHost } = args;
@@ -14345,7 +14362,7 @@ function useExportChrome(args) {
           "Board ",
           version2,
           " \xB7 ",
-          args.projectionOnly || stored3 == null || partialSnapshot(stored3) || drawnVersion === null ? "Incomplete: snapshot only. Original unavailable here." : "All saved rows. Filters do not apply."
+          args.projectionOnly || stored3 == null || partialSnapshot(stored3) || drawnVersion === null ? "Incomplete: snapshot only. Original unavailable here." : partialSnapshot(blocks) ? "Incomplete table. Check the saved JSON." : "All saved rows. Filters do not apply."
         ] }),
         failed && /* @__PURE__ */ jsx84("div", { className: "hb-export-scope", children: "Check the saved version or try again." }),
         failed && /* @__PURE__ */ jsx84("div", { className: "hb-export-failed", role: "status", "aria-live": "polite", children: failed })

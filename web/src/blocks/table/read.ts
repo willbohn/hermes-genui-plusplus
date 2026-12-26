@@ -183,7 +183,7 @@ function readCells(row: unknown, columns: TableColumn[], labels: unknown[], aggr
       const result = matches.some(m => m.owners.length > 1) ? gap("conflict") : numericCell(candidates, column);
       // An explicit annotation is data too, but it must never replace a CSV amount or gap.
       const notes = numeric ? candidates.flatMap(item => {
-        if (!isObject(item) || !("value" in item || "number" in item)) return [];
+        if (!isObject(item)) return [];
         return cellString(item.text, item.label) ?? [];
       }) : [];
       if (notes.length) result.note = notes.join("\n");
@@ -312,15 +312,18 @@ export function readTable(raw: any, here: Trail, depth = 0, readChild?: ReadChil
   columns = keepFirst(columns, MAX_COLUMNS, here.at("columns"), "columns");
 
   const rows: string[][] = [];
+  let ambiguous = false;
   rowsToRead.forEach((row, i) => {
-    const cells = readRow(row, columns, here.at("rows").at(i));
-    if (cells) rows.push(cells);
+    const result = readRow(row, columns, here.at("rows").at(i));
+    if (!result) return;
+    rows.push(result.cells);
+    ambiguous ||= result.ambiguous;
   });
   if (!rows.length) here.drop("table has no rows");
   const kept = keepFirst(rows, MAX_ROWS, here.at("rows"), "rows");
 
   const highlight = readHighlight(raw.highlight, columns, kept, here.at("highlight"));
-  const incomplete = rowsToRead.length !== kept.length || columnCount !== columns.length
+  const incomplete = ambiguous || rowsToRead.length !== kept.length || columnCount !== columns.length
     || raw.truncated === true || raw.incomplete === true;
   return clean({ type: "table" as const, columns, rows: kept, highlight, caption,
     incomplete: incomplete && kept.length ? true as const : undefined });
@@ -336,25 +339,35 @@ function readColumns(list: unknown[] | undefined): string[] {
 }
 
 /** One row as exactly one cell per column, or null (noted) when it can't be. */
-function readRow(row: unknown, columns: string[], here: Trail): string[] | null {
+function readRow(row: unknown, columns: string[], here: Trail) {
   let cells: unknown[];
+  let ambiguous = false;
   if (Array.isArray(row)) {
     cells = row;
-  } else if (row && typeof row === "object") {
-    cells = cellsByColumnName(row as Record<string, unknown>, columns);
+  } else if (isObject(row)) {
+    // {Phone: "Pixel", price: 44999} matches Phone and Price, but pH and PH need exact keys.
+    const resolved = new Map(Object.entries(row));
+    const counts = new Map<string, number>();
+    for (const key of Object.keys(row)) {
+      const lower = key.toLowerCase();
+      counts.set(lower, (counts.get(lower) ?? 0) + 1);
+    }
+    for (const key of Object.keys(row)) {
+      if (columns.includes(key)) continue;
+      const lower = key.toLowerCase();
+      const matches = columns.filter(name => name.toLowerCase() === lower);
+      if (!matches.length) continue;
+      if (matches.length === 1 && counts.get(lower) === 1) resolved.set(matches[0], row[key]);
+      else ambiguous = true;
+    }
+    cells = columns.map(name => resolved.get(name));
   } else {
     return here.drop("row is not a list of cells");
   }
   if (cells.length > columns.length) return here.drop(`row has ${cells.length} cells, table has ${columns.length} columns`);
   const out = cells.map(cellText);
   while (out.length < columns.length) out.push("");
-  return out;
-}
-
-/** {Phone: "Pixel", price: 44999} with columns ["Phone", "Price"] → ["Pixel", 44999]. */
-function cellsByColumnName(row: Record<string, unknown>, columns: string[]): unknown[] {
-  const byLowerName = new Map(Object.entries(row).map(([k, v]) => [k.toLowerCase(), v]));
-  return columns.map((c) => byLowerName.get(c.toLowerCase()));
+  return { cells: out, ambiguous };
 }
 
 /** A cell as text: "₹44,999" stays; 4.6 → "4.6"; true → "Yes"; a null the model wrote → "–" (written down as

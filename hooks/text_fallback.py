@@ -14,11 +14,11 @@ import re
 from ..blocks import PAGE_TYPES, TYPES
 from ..blocks.calculator import arithmetic
 from ..blocks.common import safe_text
-from ..blocks.info_text import info_line
+from ..blocks.info_text import export_details, info_line
 from ..blocks.layout import CONTAINERS, LAYOUT_TYPES
 from ..blocks.steps import text_steps
 from ..blocks.table import check_table
-from ..core.check import child_lists
+from ..core.check import MAX_NESTING, child_lists
 from ..core import drawn, store, surface
 
 __all__ = ["CONTAINERS", "RENDERERS", "arithmetic", "blocks_as_text", "replace_tags", "text_only"]
@@ -34,7 +34,9 @@ RENDERERS = {kind: render for kind, (_, render) in {**TYPES, **PAGE_TYPES}.items
 def _render(block: object, depth: int, labels: dict, full: bool) -> list[str]:
     """One block as text pieces (a container gives one piece per child). Unknown types and includes give none. A steps
     block names the boxes it changes with `labels` from the flow it is for."""
-    if not isinstance(block, dict) or depth > MAX_DEPTH:
+    if depth > (MAX_NESTING if full else MAX_DEPTH):
+        return ["**Incomplete Markdown: nesting limit exceeded. Check the saved JSON.**"] if full else []
+    if not isinstance(block, dict):
         return []
     kind = block.get("type")
     if not isinstance(kind, str):
@@ -55,6 +57,8 @@ def _render(block: object, depth: int, labels: dict, full: bool) -> list[str]:
     else:
         renderer = RENDERERS.get(kind)
         text = renderer(block) if renderer else ""
+    if full and isinstance(block.get("info"), list):
+        return ([text] if text else []) + _pieces(block["info"], depth + 1, labels, full)
     if text and (details := info_line(block)):  # the block's own details: the line under its text
         text = f"{text}\n{details}"
     return [text] if text else []
@@ -74,10 +78,14 @@ def _render_safely(block: object, depth: int, labels: dict, full: bool) -> list[
 
 
 def _pieces(blocks: list, depth: int, labels: dict, full: bool) -> list[str]:
-    out: list[str] = []
-    for block in blocks:
-        out += _render_safely(block, depth, labels, full)
-    return out
+    def details(children: list) -> str:
+        return "\n\n".join(_pieces(children, depth + 1, labels, True))
+
+    token = export_details.set(details if full else None)
+    try:
+        return [piece for block in blocks for piece in _render_safely(block, depth, labels, full)]
+    finally:
+        export_details.reset(token)
 
 
 def _flow_labels(blocks: list, depth: int = 0) -> dict[str, dict[str, str]]:

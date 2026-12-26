@@ -59,10 +59,14 @@ signed numbers. JSON keeps the stored board, including the original inputs and a
 A `sources` column lists the row's sources once, followed by any separate sources in the cell.
 A local search changes only the on-screen result, not any of these files.
 
-Markdown also includes every plain table row. Text cells keep spaces, with escaped Markdown punctuation
-and numeric references for CR, LF and tab. Control and bidi marks are still removed. For a numeric cell with
-`value` or `number`, a distinct `text` or `label` appears beside the amount or gap in Markdown and in an
-extra `<label> note` column after the data columns in CSV. The note never changes the calculation.
+Markdown also includes plain tables and tables in closed details. A plain object row matches exact keys first,
+so `pH` and `PH` stay separate. A case-insensitive match needs one key and one header. For ambiguous aliases,
+Markdown warns and CSV refuses the table. Text cells keep spaces, with escaped Markdown punctuation and
+numeric references for CR, LF and tab. Control and bidi marks are still removed.
+
+A distinct numeric cell `text` or `label` appears beside the amount or gap in Markdown and in an extra
+`<label> note` column after the data columns in CSV. Even `{"text":"100"}` without `value` or `number`
+keeps the note. The amount stays `unreadable` and the note never changes the calculation.
 JSON keeps the snapshot itself, not the current filter, external originals or version history.
 
 Run `python -m pytest -c tests/pytest.ini --rootdir=tests tests/test_export_chrome.py::TestBoardFiles`

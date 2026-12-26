@@ -5,7 +5,7 @@ from collections import Counter
 from decimal import Decimal
 from typing import Literal
 
-from .common import CONTROL, MAX_STRING, md_escape, md_table, safe_text, table_cell
+from .common import CONTROL, MAX_STRING, has_text, md_escape, md_table, safe_text, table_cell
 from .info_text import info_words
 
 MAX_TABLE_ROWS = 12
@@ -254,8 +254,9 @@ def text_structured(block: dict, *, full: bool = False) -> str:
                     shown = _display(amount, column, full)
                     if full:
                         for item in candidates[cid]:
-                            if isinstance(item, dict) and ("value" in item or "number" in item):
-                                note = _cell(item.get("text") or item.get("label"), full)
+                            if isinstance(item, dict):
+                                text = item.get("text") if has_text(item.get("text")) else item.get("label")
+                                note = _cell(text, full) if has_text(text) else ""
                                 if note and note != shown:
                                     shown += f" · {note}"
                     line.append(shown)
@@ -269,7 +270,8 @@ def text_structured(block: dict, *, full: bool = False) -> str:
     if not info_is_a_column(block):
         for i, line in enumerate(shown):
             if isinstance(rows[i], dict) and (details := info_words(rows[i])):
-                lines.append(f"  - {line[0] or f'Row {i + 1}'}: {details}")
+                label = line[0] or f"Row {i + 1}"
+                lines.append(f"\n{label}:{details}" if full else f"  - {label}: {details}")
     if len(rows) > len(shown):
         lines.append(f"_({len(rows) - len(shown)} more rows)_")
     for aggregate in aggregates:
@@ -299,15 +301,30 @@ def text_table(block: dict, *, full: bool = False) -> str:
         return "–" if v is None else _cell(v, full)
 
     cells = []
+    ambiguous = False
+    headers = [name for name in names if isinstance(name, str)]
     for row in rows if full else rows[:MAX_TABLE_ROWS]:
         if isinstance(row, dict):
-            by_name = {k.lower(): v for k, v in row.items()}
-            cells.append([value(by_name[c.lower()]) if isinstance(c, str) and c.lower() in by_name else ""
-                          for c in names])
+            # Exact keys own their columns, even when the value is null. Only unique aliases can fill gaps.
+            resolved = dict(row)
+            counts = Counter(k.lower() for k in row if isinstance(k, str))
+            for key in row:
+                if not isinstance(key, str) or key in headers:
+                    continue
+                matches = [name for name in headers if name.lower() == key.lower()]
+                if not matches:
+                    continue
+                if len(matches) == 1 and counts[key.lower()] == 1:
+                    resolved[matches[0]] = row[key]
+                else:
+                    ambiguous = True
+            cells.append([value(resolved[c]) if isinstance(c, str) and c in resolved else "" for c in names])
         elif isinstance(row, list):
             cells.append([value(v) for v in row])
     caption = safe_text(block.get("caption") or block.get("title"), None if full else MAX_STRING)
     lines = ([f"**{caption}**"] if caption else []) + md_table(columns, cells)
+    if full and ambiguous:
+        lines.insert(0, "**Incomplete Markdown: ambiguous table keys. Check the saved JSON.**\n")
     if not full and len(rows) > MAX_TABLE_ROWS:
         lines.append(f"_({len(rows) - MAX_TABLE_ROWS} more rows)_")
     return "\n".join(lines)

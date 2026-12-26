@@ -93,11 +93,13 @@ export function cornerOf(block: Box, tag: Box): { left: number; top: number } {
 function partialSnapshot(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(partialSnapshot);
   if (!value || typeof value !== "object") return false;
-  return "pp_source" in value || ("truncated" in value && value.truncated === true)
-    || ("incomplete" in value && value.incomplete === true)
-    || ("blocks" in value && partialSnapshot(value.blocks))
-    || ("children" in value && partialSnapshot(value.children))
-    || ("tabs" in value && partialSnapshot(value.tabs));
+  // Details can belong to a block, an item (including a structured row), or a chart point.
+  // Don't interpret a data column named "incomplete" as a block marker.
+  if ("type" in value || "blocks" in value) {
+    if ("pp_source" in value || ("truncated" in value && value.truncated === true)
+      || ("incomplete" in value && value.incomplete === true)) return true;
+  }
+  return Object.values(value).some(partialSnapshot);
 }
 
 export function useExportChrome(args: {
@@ -419,7 +421,8 @@ export function useExportChrome(args: {
       <button type="button" role="menuitem" onClick={() => void runBoard("markdown")}>Markdown</button>
       <button type="button" role="menuitem" onClick={() => void runBoard("json")}>JSON</button>
       <div className="hb-export-scope">Board {version} · {args.projectionOnly || stored == null || partialSnapshot(stored) || drawnVersion === null
-        ? "Incomplete: snapshot only. Original unavailable here." : "All saved rows. Filters do not apply."}</div>
+        ? "Incomplete: snapshot only. Original unavailable here."
+        : partialSnapshot(blocks) ? "Incomplete table. Check the saved JSON." : "All saved rows. Filters do not apply."}</div>
       {failed && <div className="hb-export-scope">Check the saved version or try again.</div>}
       {failed && <div className="hb-export-failed" role="status" aria-live="polite">{failed}</div>}
     </div>

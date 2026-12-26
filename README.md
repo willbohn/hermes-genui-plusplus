@@ -313,8 +313,9 @@ access, select the expanded text and copy it manually. An older snapshot can sho
 ellipsis in the snapshot doesn't prove there's more.
 
 **Downloads (unreleased).** The board menu shows the version on screen. Markdown includes all saved rows of
-plain and structured tables, even inside closed sections. Text-only chat still previews up to 12 rows with short
-cells. Open a section to reach a table's CSV button. Filtering, sorting and paging don't change the files.
+plain and structured tables, even inside closed sections and row details. Text-only chat still previews up to
+12 rows with short cells. Open a section to reach a table's CSV button. CSV covers that table, not the tables
+in its details. Filtering, sorting and paging don't change the files.
 Use JSON for the saved board, including original fields and whitespace. Markdown escapes table punctuation
 and writes line breaks and tabs as character references. Other visual blocks can still be summaries.
 

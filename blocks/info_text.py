@@ -4,15 +4,19 @@
     info_words(item)          → the same details without the bullet (for a renderer that names its own line)
     point_info_lines(chart)   → one "  - <x label>: <details>" line per label of a chart's `point_info`
 
-Each block in the details goes through its own text_<type> (so every string is already safe), is folded to one line,
-and the pieces are joined by spaces: whole pieces only, while the line stays within INFO_LINE_MAX characters. Photos
-and dividers read as nothing here (a photo has no words; a person's photo is likewise not mentioned).
+Chat folds each block's safe text onto one line, up to INFO_LINE_MAX characters. Photos and dividers add no words.
+A Markdown download uses the board writer instead so detail tables retain their rows and warnings.
 """
 
 import re
+from collections.abc import Callable
+from contextvars import ContextVar
 
 from .common import MAX_STRING, safe_text
 from .layout import CONTAINERS
+
+# All item renderers share this entry point. A file writer supplies its own block walk for this request only.
+export_details: ContextVar[Callable[[list], str] | None] = ContextVar("export_details", default=None)
 
 INFO_LINE_MAX = 280
 MAX_PIECES = 6        # the same cap as the checker's: 1-6 blocks in one list of details
@@ -35,6 +39,8 @@ def info_line(item: object, indent: str = "  ") -> str:
     {"title": "Plain"} → ""
     """
     text = info_words(item)
+    if export_details.get():
+        return text
     return f"{indent}- {text}" if text else ""
 
 
@@ -63,6 +69,10 @@ def _details(blocks: object) -> str:
     at a word and ends in …"""
     if not isinstance(blocks, list):
         return ""
+    if render := export_details.get():
+        # Leave tables on their own lines, outside the item's bullet or row label.
+        text = render(blocks)
+        return f"\n\n{text}\n" if text else ""
     chosen: list[str] = []
     for piece in _pieces(blocks[:MAX_PIECES], 0):
         if LINK.search(piece):

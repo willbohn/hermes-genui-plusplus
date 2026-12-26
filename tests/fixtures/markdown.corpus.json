@@ -1016,7 +1016,7 @@
   "expected": ""
  },
  {
-  "name": "too deep",
+  "name": "within the saved depth but beyond the chat preview",
   "blocks": [
    {
     "type": "grid",
@@ -1058,7 +1058,7 @@
     ]
    }
   ],
-  "expected": ""
+  "expected": "**buried**"
  },
  {
   "name": "unknown and bad",
@@ -1212,7 +1212,7 @@
     ]
    }
   ],
-  "expected": "**Q4**\n| Hotel | Price | Rating | Sources |\n| --- | --- | --- | --- |\n| Kanra | ¥42,000 | 92.5% | booking, hotel.site |\n| Hoshiya, JR | ¥18,000 | unreadable |  |\n_Price · Total: ¥60,000 (All rows)_\n_Withheld (unknown column)_"
+  "expected": "**Q4**\n| Hotel | Price | Rating | Sources |\n| --- | --- | --- | --- |\n| Kanra | ¥42,000 | 92.5% | booking, hotel.site |\n| Hoshiya, JR | ¥18,000 | unreadable · n/a |  |\n_Price · Total: ¥60,000 (All rows)_\n_Withheld (unknown column)_"
  },
  {
   "name": "table nulls are unknown not zero",
