@@ -14,6 +14,12 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - An experimental local reader can recover a dependency report's original graph and full table alongside later
   note edits. It warns and returns no source if it cannot verify the association. Legacy downloads are unchanged.
 
+### Fixed
+
+- When a dependency report's note changes before sharing, the local publisher can now save both revisions.
+  The original native renderers then restore checklist ticks even after those revisions expire. This does not
+  repair older boards with missing history.
+
 ## 0.5.0 — details behind every item, and many more charts
 
 A board stays a clean summary, and everything else waits one tap away. Most of the chart work and many of the fixes
