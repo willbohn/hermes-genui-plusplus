@@ -254,6 +254,8 @@ describe("the board menu — JSON from memory, Markdown from the ONE writer", ()
     fireEvent.click(t.buttons()[0]);
     await waitFor(() => expect(t.tag.textContent).toContain("Incomplete CSV"));
     expect(files).toEqual([]);
+    fireEvent.click(t.tag.querySelector(".hb-export")!);
+    expect(t.tag.querySelector('[role="menu"]')?.textContent).not.toContain("All saved rows");
   });
 
   it("warns about a truncated table inside closed row details", async () => {

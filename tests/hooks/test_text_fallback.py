@@ -918,6 +918,16 @@ def test_ambiguous_plain_keys_are_not_guessed() -> None:
     assert "| – |  | A |" in report and "|  |  | B |" in report and "|  |  |  |" in report
 
 
+def test_export_allows_the_saved_depth_but_warns_beyond_it() -> None:
+    block = {"type": "table", "columns": ["Name"], "rows": [["Evidence"]]}
+    for _ in range(8):
+        block = {"type": "grid", "children": [block]}
+    assert "Evidence" not in tf.blocks_as_text([block])
+    assert "| Evidence |" in tf.blocks_as_text([block], limit=None)
+    beyond = {"type": "grid", "children": [block]}
+    assert "Incomplete Markdown" in tf.blocks_as_text([beyond], limit=None)
+
+
 def test_download_renders_detail_tables_once_with_warnings() -> None:
     data = {"type": "table", "truncated": True, "columns": ["ID", "Note"],
             "rows": [[i, "saved fragment"] for i in range(1, 31)]}
