@@ -7,12 +7,28 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 ### Added
 
 - [Isolated build and installation checks](tests/isolated-install.md) for both renderers, plugin discovery and legacy calls.
+- [Report accessibility checks](tests/accessibility.md) compare a flow with its full text, even when drawing fails.
+- A [service comparison helper](core/coverage.md) shows coverage and gaps beside the finding. It withholds
+  rankings when readings are missing, duplicated, or not confirmed comparable.
 - [GenUI++ upstream review policy](UPSTREAM.md) with a worked control chart decision and independent release pins.
+  The [disabled-cost test](tests/disabled-cost.md) checks the stand-in photo tool against a build without it.
+- The [dependency appendix](tests/report-output.md) keeps labels literal in text, Markdown, CSV, and a local SVG.
+  Its optional Mermaid diagram uses generated node IDs and a readable key.
 - An experimental local reader can recover a dependency report's original graph and full table alongside later
   note edits. It warns and returns no source if it cannot verify the association. Legacy downloads are unchanged.
+- [Structured table examples](tests/table-contract.md) define when to show a total, label a subtotal or withhold
+  the amount.
 
 ### Fixed
 
+- Structured tables keep flat and nested amounts together. Chat, the board and Markdown now show $3,000
+  for $1,200 plus $1,800. Partial results name the omissions, and conflicting values withhold the amount.
+  CSV headers include units, and numeric gaps no longer erase rows. The board matches exact label keys
+  like Markdown. Shop names stay visible even when `cells` is malformed or a count has no readable
+  amounts. CSV no longer repeats the row's source list.
+- When a dependency report's note changes before sharing, the local publisher can now save both revisions.
+  The original native renderers then restore checklist ticks even after those revisions expire. This does not
+  repair older boards with missing history.
 - Long table cells keep their saved text instead of stopping at the 500-unit preview. Expand or copy a cell
   with the keyboard. Open a collapsed section to see every row, or show all matching rows on a paged table.
 

@@ -1,0 +1,131 @@
+[
+  {
+    "name": "mixed",
+    "block": {
+      "type": "table",
+      "columns": [{"id": "spend", "label": "Spend", "kind": "currency", "unit": "$"}],
+      "rows": [{"cells": {"spend": {"value": 1200}}}, {"spend": 1800}],
+      "aggregates": [{"column": "spend", "op": "sum", "label": "Total"}]
+    },
+    "cells": [1200, 1800],
+    "all": {"status": "total", "omitted": 0, "count": 2, "sum": 3000, "avg": 1500, "min": 1200, "max": 1800}
+  },
+  {
+    "name": "ids-labels-and-decimals",
+    "block": {
+      "type": "table",
+      "columns": [{"id": "Net Spend", "label": "Amount paid", "kind": "currency", "unit": "₹"}],
+      "rows": [
+        {"cells": {"Net Spend": {"value": " +1,200.50 "}}},
+        {"Amount paid": "-0.50"},
+        {"cells": {"Amount paid": 0}},
+        {"net-spend": {"number": "40"}}
+      ],
+      "aggregates": [{"column": "Net Spend", "op": "sum"}]
+    },
+    "cells": [1200.5, -0.5, 0, 40],
+    "all": {"status": "total", "omitted": 0, "count": 4, "sum": 1240, "avg": 310, "min": -0.5, "max": 1200.5}
+  },
+  {
+    "name": "duplicates-and-null-fallback",
+    "block": {
+      "type": "table",
+      "columns": [{"id": "spend", "label": "Paid", "kind": "currency", "unit": "$"}],
+      "rows": [
+        {"cells": {"spend": {"value": 25}}, "Paid": "25.00", "SPEND": 25},
+        {"cells": {"spend": null}, "Paid": 25},
+        {"cells": {"spend": null}, "Paid": 25}
+      ],
+      "aggregates": [{"column": "spend", "op": "sum"}]
+    },
+    "cells": [25, 25, 25],
+    "all": {"status": "total", "omitted": 0, "count": 3, "sum": 75, "avg": 25, "min": 25, "max": 25}
+  },
+  {
+    "name": "gaps-and-zero",
+    "block": {
+      "type": "table",
+      "columns": [{"id": "spend", "label": "Paid", "kind": "currency", "unit": "$"}],
+      "rows": [
+        {"cells": {"spend": {"value": 1200}}}, {"spend": "0"},
+        {"spend": null}, {"cells": {"Paid": {"value": null}}}, {}, {"paid": 10},
+        {"spend": "unknown"}, {"spend": ""}, {"spend": false}, {"spend": "1,2"},
+        {"spend": "$10"}, {"spend": "10%"}, {"spend": "1e2"}, {"spend": "NaN"},
+        {"spend": "Infinity"}, {"spend": "9007199254740992"}, {"spend": {"text": "100"}},
+        {"cells": []}, {"cells": {"spend": {"value": true}}}
+      ],
+      "aggregates": [{"column": "spend", "op": "sum", "label": "Total"}]
+    },
+    "cells": [
+      1200, 0, "null", "null", "missing", "missing",
+      "unreadable", "unreadable", "unreadable", "unreadable", "unreadable", "unreadable", "unreadable",
+      "unreadable", "unreadable", "unreadable", "unreadable", "unreadable", "unreadable"
+    ],
+    "all": {"status": "subtotal", "omitted": 17, "count": 2, "sum": 1200, "avg": 600, "min": 0, "max": 1200}
+  },
+  {
+    "name": "no-readable-amounts",
+    "block": {
+      "type": "table",
+      "columns": [{"id": "spend", "label": "Spend", "kind": "currency", "unit": "$"}],
+      "rows": [{"spend": null}, {}, {"spend": "n/a"}],
+      "aggregates": [{"column": "spend", "op": "sum"}]
+    },
+    "cells": ["null", "missing", "unreadable"],
+    "all": {"status": "withheld", "omitted": 3, "count": 0, "sum": null, "avg": null, "min": null, "max": null}
+  },
+  {
+    "name": "conflicting-candidates",
+    "block": {
+      "type": "table",
+      "columns": [{"id": "spend", "label": "Paid", "kind": "currency", "unit": "$"}],
+      "rows": [
+        {"spend": 1200}, {"cells": {"spend": {"value": 1800}}, "spend": 18},
+        {"Paid": 5, "spend": 6}, {"spend": 6, "Paid": 5}, {"spend": "?", "Paid": 5},
+        {"spend": {"number": 10, "value": 12}}, {"cells": [], "spend": 10}
+      ],
+      "aggregates": [{"column": "spend", "op": "sum"}]
+    },
+    "cells": [1200, "conflict", "conflict", "conflict", "conflict", "conflict", "conflict"],
+    "all": {"status": "withheld", "omitted": 6, "count": 1, "sum": null, "avg": null, "min": null, "max": null}
+  },
+  {
+    "name": "ambiguous-label",
+    "block": {
+      "type": "table",
+      "columns": [
+        {"id": "budget", "label": "Amount", "kind": "currency", "unit": "$"},
+        {"id": "spend", "label": "Amount", "kind": "currency", "unit": "$"}
+      ],
+      "rows": [{"budget": 80, "spend": 40}, {"Amount": 90}],
+      "aggregates": [{"column": "spend", "op": "sum"}]
+    },
+    "cells": [40, "conflict"],
+    "all": {"status": "withheld", "omitted": 1, "count": 1, "sum": null, "avg": null, "min": null, "max": null}
+  },
+  {
+    "name": "filtered",
+    "block": {
+      "type": "table", "filterable": true,
+      "columns": [
+        {"id": "shop", "label": "Shop", "kind": "text"},
+        {"id": "spend", "label": "Spend", "kind": "currency", "unit": "$"}
+      ],
+      "rows": [
+        {"shop": "east", "spend": 20}, {"shop": "west", "spend": 10},
+        {"shop": "east", "cells": {"spend": {"value": 0}}}, {"shop": "east", "spend": null}
+      ],
+      "aggregates": [{"column": "spend", "op": "sum"}]
+    },
+    "cells": [20, 10, 0, "null"],
+    "all": {"status": "subtotal", "omitted": 1, "count": 3, "sum": 30, "avg": 10, "min": 0, "max": 20},
+    "filters": [
+      {"query": "east", "indices": [0, 2, 3],
+       "expected": {"status": "subtotal", "omitted": 1, "count": 2, "sum": 20, "avg": 10, "min": 0, "max": 20}},
+      {"query": "west", "indices": [1],
+       "expected": {"status": "total", "omitted": 0, "count": 1, "sum": 10, "avg": 10, "min": 10, "max": 10}},
+      {"query": "north", "indices": [],
+       "expected": {"status": "withheld", "omitted": 0, "count": 0, "sum": null, "avg": null, "min": null, "max": null}}
+    ]
+  }
+]

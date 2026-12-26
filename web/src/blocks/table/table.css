@@ -103,7 +103,7 @@
 .hb-table-structured th { color: var(--hb-ink-2); font-size: calc(11.5 * var(--hb-px, 1px)); font-weight: 700; }
 .hb-table-structured .hb-align-right { text-align: right; font-variant-numeric: tabular-nums; }
 .hb-table-structured .hb-align-center { text-align: center; }
-.hb-table-structured tfoot td { color: var(--hb-ink-2); font-weight: 600; border-top: 1px solid var(--hb-line-strong); }
+.hb-table-structured tfoot td { white-space: normal; overflow-wrap: anywhere; color: var(--hb-ink-2); font-weight: 600; border-top: 1px solid var(--hb-line-strong); }
 .hb-table-aggregate-label { color: var(--hb-muted); font-size: calc(11 * var(--hb-px, 1px)); font-weight: 400; }
 .hb-table-sources { display: flex; flex-wrap: wrap; gap: 3px 8px; }
 .hb-table-sources a { color: var(--hb-accent-ink); text-decoration: underline; text-underline-offset: 2px; }

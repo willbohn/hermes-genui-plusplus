@@ -13,6 +13,7 @@ import tempfile
 from itertools import product
 from pathlib import Path
 from types import ModuleType
+from typing import Literal
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -25,6 +26,7 @@ PINS = {"0.5.0": BASE, "0.4.1": "4ef4780ceee77a6e21829cfcfd3968962994e57d"}
 GRAPH = {"schema": 1, "kind": "dependency", "edges": [["build", "test"], ["build", "package"]]}
 FALLBACK = {"type": "text", "text": "Build must finish before Test and Package. Timing unknown."}
 TICKS = {"type": "checklist", "items": ["Inspect logs", "Confirm retry"]}
+REVIEW = "Hold retry pending log review"
 SPEC = {"title": "Synthetic Today", "sections": [{"from": "assistant.summary"}]}
 CONFIG = {"source": "demo", "temperature_unit": "fahrenheit"}
 ROWS = [[f"record-{i:02d}", "ok"] for i in range(1, 31)]
@@ -45,21 +47,27 @@ def module(name: str, path: Path) -> ModuleType:
 def worktree() -> ModuleType:
     module("fork", REPO / "__init__.py")
     reports = importlib.import_module("fork.core.dependency_report")
-    assert Path(reports.__file__).resolve() == REPO / "core/dependency_report.py"
+    assert reports.__file__ and Path(reports.__file__).resolve() == REPO / "core/dependency_report.py"
     assert Path(reports.store.__file__).resolve() == REPO / "core/store.py"
     return reports
 
 
 def exercise(browser: Browser, http: TestClient, addr: str, release: str, note: str, *,
-             download_board: object = None, evicted: bool = False) -> None:
+             download_board: object = None, identity: bool = False,
+             action: Literal["read", "lost", "untick", "unticked", "reordered", "duplicates"] = "read") -> None:
     """Every open uses a new browser context, with no shared React state or local storage."""
     requests: list[tuple[str, str, str | None]] = []
+    puts: list[object] = []
+    owner = "synthetic" if release == "0.5.0" else None
     errors: list[str] = []
 
     def rest(path: str, method: str, body: object, session: str | None) -> object:
         requests.append((method, path, session))
         assert path in ("/pages", "/dashboard/head") or path.startswith(addr)
         response = http.request(method, path, json=body)
+        if method == "PUT":
+            assert path == addr + "/state" and session == owner and response.is_success
+            puts.append(body)
         response.raise_for_status()
         return response.json()
 
@@ -74,49 +82,76 @@ def exercise(browser: Browser, http: TestClient, addr: str, release: str, note: 
         expect(page.get_by_text(note, exact=True)).to_be_visible()
         inspect = page.get_by_role("checkbox", name="Inspect logs")
         retry = page.get_by_role("checkbox", name="Confirm retry")
-        if evicted:
-            assert ("GET", addr + "?version=1", "synthetic" if release == "0.5.0" else None) in requests, requests
+        if action == "lost":
+            assert ("GET", addr + "?version=1", owner) in requests, requests
+        if identity:
+            assert not any("?version=" in path for _, path, _ in requests), requests
+        if download_board is not None:
             expect(inspect).not_to_be_checked()
             expect(retry).not_to_be_checked()
-        else:
+            inspect.click()
+            page.wait_for_function("window.saves === 1", timeout=5000)
             expect(inspect).to_be_checked()
-        if download_board is not None:
-            expect(retry).not_to_be_checked()
+            first = http.get(addr + "/state").json()["state"]
+            key, = first
+            assert (key.startswith("k:") if identity else key == "1"), first
+            assert first == {key: [0]} and puts == [{"state": first}]
             retry.click()
-            page.wait_for_function("window.saved === true", timeout=5000)
-            assert ("PUT", addr + "/state", "synthetic" if release == "0.5.0" else None) in requests
+            page.wait_for_function("window.saves === 2", timeout=5000)
+            assert puts == [{"state": first}, {"state": {key: [0, 1]}}]
             page.get_by_role("button", name="Export board").click()
             with page.expect_download() as download:
                 page.get_by_role("menuitem", name="JSON").click()
             assert json.loads(download.value.path().read_bytes()) == download_board
-        if not evicted:
+        if action == "duplicates":
+            expect(inspect).to_have_count(2)
+            expect(page.get_by_role("checkbox", checked=True)).to_have_count(0)
+        else:
+            visible_ticks = action not in ("lost", "reordered")
+            expect(inspect).to_be_visible()
+            expect(retry).to_be_visible()
+            expect(inspect).to_be_checked(checked=visible_ticks and action != "unticked")
+            expect(retry).to_be_checked(checked=visible_ticks)
+        if action == "untick":
+            assert not puts
+            inspect.click()
+            page.wait_for_function("window.saves === 1", timeout=5000)
+            expect(inspect).not_to_be_checked()
             expect(retry).to_be_checked()
+        elif download_board is None and (identity or action != "read"):
+            assert not puts, puts
         assert not errors, errors
         for path in (addr, addr + "/state"):
-            assert ("GET", path, "synthetic" if release == "0.5.0" else None) in requests, requests
+            assert ("GET", path, owner) in requests, requests
 
 
-def verify_return(board_id: str, *, missing: bool) -> None:
+def verify_return(board_id: str, *, missing: bool, unticked: bool) -> None:
     """Start with no prior Python imports of either plugin, no browser state and no supplied source."""
     assert Path(os.environ["HERMES_HOME"]) == Path.home() / "profile" and Path.home() == Path.cwd()
     reports = worktree()
     root = Path.home() / "profile" / reports.store.STORE_DIR
     result = reports.read(root, board_id, revision=1)
-    assert result.board["version"] == 10 and result.board["blocks"][2]["text"] == "Retry authorized, revision 10"
-    assert [0, 1] in reports.store.load_state(board_id, root).values()
+    version = result.board["version"]
+    assert version in (10, 11) and result.board["blocks"][2]["text"] == f"Retry authorized, revision {version}"
+    state = reports.store.load_state(board_id, root)
+    if version == 11:
+        key, = state
+        assert key.startswith("k:") and state[key] == ([1] if unticked else [0, 1])
+    else:
+        assert [0, 1] in state.values()
     if missing:
         assert result.warning and result.source is None and result.board["blocks"][-1] == TABLE
         assert reports.original(root, board_id, revision=1) is None
-        print("  PASS missing source: warning, no original despite intact table, v10 note and saved ticks")
+        print("  PASS missing source: warning, no original despite intact table, latest note and saved ticks")
         return
     assert result.source is not None and result.warning is None, result.warning
     assert result.source.graph == GRAPH and result.source.blocks == BLOCKS
     rows = result.source.blocks[-1]["rows"]
     assert rows == ROWS and len(rows) == 30 and rows[-1][1].index("FINAL QUALIFICATION") > 500
-    print("  PASS fresh ++ reader: exact graph, 30/30 rows, final qualification, v10 note and saved ticks")
+    print("  PASS fresh ++ reader: exact graph, 30/30 rows, final qualification, latest note and state", state)
 
 
-def run(release: str, cold: bool) -> None:
+def run(release: str, cold: bool, reviewed: bool) -> None:
     # Load each release in a separate interpreter. The API and tools load distinct store modules.
     assert Path.home() == Path.cwd() and Path(os.environ["HERMES_HOME"]) == Path.cwd() / "profile"
     plugin = Path.cwd() / "hermes_genui"
@@ -132,14 +167,17 @@ def run(release: str, cold: bool) -> None:
     assert not api.dashboard_spec.check_spec(SPEC)
     api.dashboard_spec.save_spec(SPEC, root)
     api.assistant_memory.save_config(CONFIG, root)
-    old_id = base.save([{"type": "text", "text": "Unrelated legacy board"}], root)
-    board_id = reports.publish(root, GRAPH, BLOCKS)
-    base.save_state(board_id, {"1": [0]}, root)
+    old_id = api.store.save([{"type": "text", "text": "Unrelated legacy board"}], root)
+    prior = {p: p.read_bytes() for p in root.parent.rglob("*") if p.is_file()}
+    board_id = reports.publish(root, GRAPH, BLOCKS, reviewed_note=REVIEW if reviewed else None)
+    assert not base.load_state(board_id, root)
     addr = f"/blocks/{board_id}"
     source = root.parent / "plusplus" / board_id / "1.json"
     live = root / f"{board_id}.json"
     original_bytes = live.read_bytes()
-    original = json.loads(original_bytes)
+    published = json.loads(original_bytes)
+    history = base.load_versions(board_id, root)
+    original = history[0]["board"] if reviewed else published
     assert set(original) == {"blocks"} and original["blocks"][0]["pp_source"]
     assert original["blocks"][1:] == BLOCKS[1:] and "edges" not in original_bytes.decode()
     source_bytes = source.read_bytes()
@@ -147,18 +185,27 @@ def run(release: str, cold: bool) -> None:
     app = FastAPI()
     app.include_router(api.router)
     with TestClient(app) as http, sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=shutil.which("chromium"), chromium_sandbox=True)
-        print(f"GenUI {release}, Chromium {browser.version}, cold={cold}", flush=True)
-        exercise(browser, http, addr, release, "Initial note", download_board=original)
+        executable = os.environ["ROLLBACK_BROWSER"]
+        browser = playwright.chromium.launch(executable_path=executable, chromium_sandbox=True)
+        print(f"GenUI {release}, Chromium {browser.version}, cold={cold}, reviewed={reviewed}", flush=True)
+        note = REVIEW if reviewed else "Initial note"
+        if reviewed:
+            assert published["version"] == 2 and published["blocks"][2]["text"] == REVIEW
+        else:
+            assert not base.load_versions(board_id, root)
+        exercise(browser, http, addr, release, note, download_board=published, identity=reviewed)
         if not cold:
-            exercise(browser, http, addr, release, "Initial note")
-        assert live.read_bytes() == original_bytes and not base.load_versions(board_id, root)
-        assert base.load_state(board_id, root) == {"1": [0, 1]}
-        assert base.load(board_id, root) == original
-        print("  PASS fallback, checkbox PUT, JSON download, unchanged board bytes")
+            exercise(browser, http, addr, release, note, identity=reviewed)
+        assert live.read_bytes() == original_bytes and base.load(board_id, root) == published
+        assert base.load_versions(board_id, root) == history
+        clicked = base.load_state(board_id, root)
+        key, = clicked
+        assert (key.startswith("k:") if reviewed else key == "1") and clicked == {key: [0, 1]}
+        print("  PASS fallback, two checkbox PUTs, JSON download, unchanged board bytes", clicked)
+        snapshot = api._pkg_module("core.board_page_snapshot").read_snapshot if release == "0.5.0" else None
         if release == "0.5.0":
-            snapshot = api._pkg_module("core.board_page_snapshot").read_snapshot
-            assert snapshot(board_id, root=root).state == {"1": [0, 1]}
+            assert snapshot is not None
+            assert snapshot(board_id, root=root).state == ({} if reviewed else clicked)
             assert http.get(addr + "/page?version=1").status_code == 409
 
         def replace(note: str) -> None:
@@ -171,39 +218,52 @@ def run(release: str, cold: bool) -> None:
 
         replace("Retry authorized")
         current = http.get(addr).json()
-        assert current["version"] == 2 and "genui_pp" not in current["stored"]
+        assert current["version"] == (3 if reviewed else 2) and "genui_pp" not in current["stored"]
         assert http.get(addr + "?version=1").json()["stored"] == original
         text = http.get(addr + "/markdown?version=1").json()["markdown"]
         assert FALLBACK["text"] in text and "record-12" in text and "18 more rows" in text
         assert "record-30" not in text and "FINAL QUALIFICATION" not in text
         if not cold:
-            exercise(browser, http, addr, release, "Retry authorized")
+            exercise(browser, http, addr, release, "Retry authorized", identity=reviewed)
         migrated = base.load_state(board_id, root)
-        assert [0, 1] in migrated.values(), migrated
+        if reviewed or cold:
+            assert migrated == clicked
+        else:
+            assert migrated["1"] == [0, 1] and any(k.startswith("k:") and v == [0, 1] for k, v in migrated.items())
         if release == "0.5.0":
+            assert snapshot is not None
             preview = snapshot(board_id, root=root)
             assert preview.board == current["stored"] and preview.state == {}
-            print("  PASS standalone snapshot v1 ticks, v2 empty state, version query 409")
-        print("  PASS target v2; v1 exact (30 rows), Markdown 12; stored state", migrated)
+            print("  LIMIT standalone snapshot omits edited state, version query 409")
+        print("  PASS legacy note edit; v1 exact (30 rows), Markdown 12; stored state", migrated)
 
-        for version in range(3, 11):
+        last = current["version"] + 8  # Evict even the revision where the clicks happened.
+        for version in range(current["version"] + 1, last + 1):
             replace(f"Retry authorized, revision {version}")
-        assert [v["version"] for v in base.load_versions(board_id, root)] == list(range(2, 10))
+        latest = f"Retry authorized, revision {last}"
+        assert http.get(addr).json()["version"] == last
+        assert [v["version"] for v in base.load_versions(board_id, root)] == list(range(last - 8, last))
+        assert base.load_state(board_id, root) == migrated
+        if reviewed:
+            assert http.get(addr + "?version=2").status_code == 404
+            assert http.get(addr + "/markdown?version=2").status_code == 404
         for suffix in ("", "/markdown"):
             missing = http.get(addr + suffix + "?version=1")
             assert missing.status_code == 404 and "markdown" not in missing.json()
 
-        def check_return(*, missing: bool = False) -> None:
+        def check_return(*, missing: bool = False, unticked: bool = False) -> None:
             before = {p: p.read_bytes() for p in root.parent.rglob("*") if p.is_file()}
-            mode = "--missing" if missing else "--return"
+            mode = "--missing" if missing else "--unticked" if unticked else "--return"
             subprocess.run([sys.executable, "-B", "-I", __file__, mode, board_id], check=True)
+            assert (Path.cwd() / "reader.done").read_text() == mode
+            (Path.cwd() / "reader.done").unlink()
             assert before == {p: p.read_bytes() for p in root.parent.rglob("*") if p.is_file()}
 
         if cold:
-            assert migrated == {"1": [0, 1]}
-            check_return()  # No renderer reopen or state migration between the v1 click and eviction.
-        exercise(browser, http, addr, release, "Retry authorized, revision 10", evicted=cold)
-        print("  v10 legacy UI:", "both unchecked after v1 eviction" if cold else "both checked after v2 reopen")
+            check_return()  # No renderer reopen between the clicks and eviction.
+        lost = cold and not reviewed
+        exercise(browser, http, addr, release, latest, action="lost" if lost else "read", identity=reviewed)
+        print(f"  v{last} legacy UI:", "CONTROL both unchecked after v1 eviction" if lost else "both checked")
         check_return()
         # Keep the intact legacy table but take its source out of the synthetic store.
         held = source.rename(Path.cwd() / "held.json")
@@ -211,6 +271,27 @@ def run(release: str, cold: bool) -> None:
             check_return(missing=True)
         finally:
             held.rename(source)
+
+        if reviewed:
+            assert base.load_state(board_id, root) == clicked and source.read_bytes() == source_bytes
+            exercise(browser, http, addr, release, latest, identity=True, action="untick")
+            migrated = {key: [1]}
+            assert base.load_state(board_id, root) == migrated
+            exercise(browser, http, addr, release, latest, identity=True, action="unticked")
+            check_return(unticked=True)
+            print("  PASS untick persisted under the same key, only Confirm retry checked")
+
+            for items in (["Confirm retry", "Inspect logs"], ["Inspect logs", "Inspect logs"]):
+                blocks = http.get(addr).json()["blocks"]
+                blocks[1]["items"] = items
+                result = tool.show_blocks({"target": board_id, "blocks": blocks}, session_id="synthetic")
+                assert tool.tag_for(board_id) in result, result
+                changed = reports.read(root, board_id, revision=1)
+                assert changed.warning and changed.source is None and changed.board["blocks"] == blocks
+                exercise(browser, http, addr, release, latest,
+                         action="duplicates" if items[0] == items[1] else "reordered")
+                assert base.load_state(board_id, root) == migrated
+            print("  PASS reordered and duplicate items show no ticks and detach the source")
 
         # A legacy rewrite from visible words alone must not revive the graph by matching prose.
         plain = [FALLBACK, TICKS, {"type": "text", "text": "Rebuilt note"}, TABLE]
@@ -220,50 +301,66 @@ def run(release: str, cold: bool) -> None:
         assert reports.original(root, board_id, revision=1).blocks == BLOCKS
         browser.close()
 
-    assert source.read_bytes() == source_bytes
+    assert source.read_bytes() == source_bytes and all(p.read_bytes() == raw for p, raw in prior.items())
     assert base.load_state(board_id, root) == migrated
     assert base.load(old_id, root) == [{"type": "text", "text": "Unrelated legacy board"}]
     assert api.dashboard_spec.load_spec(root) == SPEC and api.assistant_memory.load_config(root) == CONFIG
-    print("  PASS v10 retains v2..9; v1 JSON/Markdown 404; source bytes, ticks, settings, old board intact")
+    print(f"  PASS v{last} retains v{last - 8}..{last - 1}; v1 404; source, ticks, settings, old board intact")
     print("  PASS unmarked rewrite detached, fallback readable, original separately retrievable")
 
-    if cold:
-        return
-
-    large = [{"type": "text", "text": "x" * (180 * 1024)}]
-    large_id = api.store.save(large, root)
-    for _ in range(3):
-        api.store.update(large_id, large, root)
-    assert [v["version"] for v in base.load_versions(large_id, root)] == [2, 3]
-    print("  PASS byte cap evicts v1 at v4 with 180 KiB text per version")
+    if not cold and not reviewed:
+        large = [{"type": "text", "text": "x" * (180 * 1024)}]
+        large_id = api.store.save(large, root)
+        for _ in range(3):
+            api.store.update(large_id, large, root)
+        assert [v["version"] for v in base.load_versions(large_id, root)] == [2, 3]
+        print("  PASS byte cap evicts v1 at v4 with 180 KiB text per version")
+    Path("case.done").write_text(json.dumps([release, cold, reviewed]))
 
 
 def main() -> None:
     deps = Path(sys.argv[1]).resolve()
-    for (release, commit), mode in product(PINS.items(), ("reopened", "cold")):
+    # Ubuntu runners have multiple browsers with different sandbox support. Check the one we launch.
+    browser = sys.argv[2] if len(sys.argv) > 2 else "chromium"
+    executable = shutil.which(browser)
+    assert executable, f"Browser not found: {browser}"
+    print(f"Rollback browser: {executable}", flush=True)
+    subprocess.run([executable, "--version"], check=True)
+    completed: set[tuple[str, bool, bool]] = set()
+    for (release, commit), mode, publication in product(PINS.items(), ("reopened", "cold"), ("reviewed", "draft")):
         # Chromium puts a length-limited Unix socket under TMPDIR.
         with tempfile.TemporaryDirectory(prefix="g-") as tmp:
             work = Path(tmp)
             env = {"PATH": os.environ["PATH"], "HOME": tmp, "HERMES_HOME": str(work / "profile"),
-                   "TMPDIR": tmp, "HERMES_PLATFORM": "desktop"}
+                   "TMPDIR": tmp, "HERMES_PLATFORM": "desktop", "ROLLBACK_BROWSER": executable}
             archive = subprocess.check_output(["git", "archive", commit, "--prefix=hermes_genui/"], cwd=REPO, env=env)
             with tarfile.open(fileobj=io.BytesIO(archive)) as files:
+                assert files.pax_headers["comment"] == commit
                 files.extractall(work, filter="data")
             (work / "node_modules").symlink_to(deps, target_is_directory=True)
             shutil.copy(HERE / "host.js", work)
             shutil.copy(HERE / "sdk.js", work)
             subprocess.run([deps / ".bin/esbuild", "host.js", "--bundle", "--alias:@hermes/plugin-sdk=./sdk.js",
                             "--outfile=driver.js", "--log-level=error"], cwd=work, env=env, check=True)
-            subprocess.run([sys.executable, "-B", "-I", "-u", __file__, "--isolated", release, mode],
+            subprocess.run([sys.executable, "-B", "-I", "-u", __file__, "--isolated", release, mode, publication],
                            cwd=work, env=env, check=True)
+            # A skipped child can exit successfully. Only count a case after its final assertions.
+            case = (release, mode == "cold", publication == "reviewed")
+            assert json.loads((work / "case.done").read_bytes()) == list(case) and case not in completed
+            completed.add(case)
+            print(f"PASS {release} ({commit}) {mode} {publication}", flush=True)
+    expected = {(r, c, p) for r in ("0.5.0", "0.4.1") for c in (False, True) for p in (False, True)}
+    assert completed == expected, f"Missing rollback cases: {expected - completed}"
+    print(f"PASS {len(completed)} rollback cases")
 
 
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run with assertions enabled")
-    if sys.argv[1:2] in (["--return"], ["--missing"]):
-        verify_return(sys.argv[2], missing=sys.argv[1] == "--missing")
+    if sys.argv[1:2] in (["--return"], ["--missing"], ["--unticked"]):
+        verify_return(sys.argv[2], missing=sys.argv[1] == "--missing", unticked=sys.argv[1] == "--unticked")
+        Path("reader.done").write_text(sys.argv[1])
     elif sys.argv[1:2] == ["--isolated"]:
-        run(sys.argv[2], sys.argv[3] == "cold")
+        run(sys.argv[2], sys.argv[3] == "cold", sys.argv[4] == "reviewed")
     else:
         main()

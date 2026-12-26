@@ -11,7 +11,8 @@ export type TableColumn = {
   id: string; label: string; kind: TableColumnKind; align?: "left" | "right" | "center";
   tone?: "accent" | "good" | "warn" | "neutral"; max?: number; unit?: string;
 };
-export type TableCell = { text: string; value?: number; url?: string; tone?: "accent" | "good" | "warn" | "neutral" };
+export type Gap = "null" | "missing" | "conflict" | "unreadable";
+export type TableCell = { text: string; gap?: Gap; qualification?: string; value?: number; url?: string; tone?: "accent" | "good" | "warn" | "neutral" };
 export type TableSource = { label: string; url?: string };
 export type StructuredRow = { cells: Record<string, TableCell>; sources: TableSource[] } & ItemInfo;
 export type AggregateOp = "sum" | "avg" | "min" | "max" | "count";
@@ -73,15 +74,15 @@ function readStructuredColumns(raw: unknown, here: Trail): TableColumn[] {
   const used = new Set<string>();
   const columns = list.map((item: any, i: number) => {
     if (!isObject(item)) return { id: `c${i}`, label: plain(item, 40) ?? `Column ${i + 1}`, kind: "text" as TableColumnKind };
-    const label = firstText([item.label, item.title, item.name], 40) ?? `Column ${i + 1}`;
-    let id = plain(item.id ?? item.key, 40)?.replace(/[^A-Za-z0-9_-]+/g, "-").toLowerCase() ?? `c${i}`;
+    const label = firstText([item.label, item.title, item.name, item.id], Infinity) ?? `Column ${i + 1}`;
+    let id = asColumnId(item.id ?? item.key) || `c${i}`;
     if (used.has(id)) id = `${id}-${i}`;
     used.add(id);
     const column: TableColumn = { id, label, kind: KINDS.find((k) => k === item.kind) ?? "text" };
     const align = ["left", "right", "center"].find((a) => a === item.align);
     const tone = TONES.find((t) => t === item.tone);
     const max = num(item.max);
-    const unit = plain(item.unit, 12);
+    const unit = plain(item.unit, Infinity);
     if (align) column.align = align as TableColumn["align"];
     if (tone) column.tone = tone as TableColumn["tone"];
     if (max !== null && max > 0) column.max = max;
@@ -95,7 +96,7 @@ function readStructuredColumns(raw: unknown, here: Trail): TableColumn[] {
 function readStructuredCell(raw: unknown, column: TableColumn): TableCell | null {
   if (isObject(raw)) {
     const value = num(raw.value ?? raw.number);
-    const text = cellString(raw.text, raw.label, raw.value) ?? "";
+    const text = cellString(raw.text, raw.label, raw.value, raw.number) ?? "";
     const cell: TableCell = { text };
     if (value !== null) cell.value = value;
     const url = safeUrl(raw.url ?? raw.href);
@@ -108,41 +109,107 @@ function readStructuredCell(raw: unknown, column: TableColumn): TableCell | null
   if (typeof raw === "number") return { text: String(raw), value: raw };
   const text = cellString(raw);
   if (!text) return null;
-  if (column.kind === "number" || column.kind === "currency" || column.kind === "percent" || column.kind === "bar") {
-    const n = Number(text.replace(/,/g, ""));
-    return isFinite(n) ? { text, value: n } : null;
-  }
   return { text };
 }
 
-/** A row key as the column id it belongs to: the same normalization readStructuredColumns gives an id, so a row
- *  keyed by the id as the model wrote it ("SKU", "monthlyPrice") finds the column it was written for. */
-function asColumnId(key: string): string {
-  return key.replace(/[^A-Za-z0-9_-]+/g, "-").toLowerCase();
+function asColumnId(key: unknown): string {
+  return typeof key === "string" ? key.trim().replace(/[^A-Za-z0-9_-]+/g, "-").toLowerCase() : "";
 }
 
-/** The key a column's cell is written under: the column's id, its label, then any key that normalizes to the id, so
- *  an id written in another case or with a space still reads. Every step falls through a nullish value, so an
- *  explicit null in one key hands the cell to the next candidate instead of ending the read. Without the last step a
- *  row keyed "SKU" for a column whose id became "sku" was silently skipped, and a table of such rows was dropped. */
-function keyAt(values: Record<string, unknown>, column: TableColumn): string | undefined {
-  if (values[column.id] != null) return column.id;
-  if (values[column.label] != null) return column.label;
-  return Object.keys(values).find((key) => values[key] != null && asColumnId(key) === column.id);
+// Don't coerce booleans, exponents or malformed grouping ("1,2" is not 12).
+function amount(raw: unknown): number | "unreadable" {
+  if (typeof raw === "string") {
+    const match = /^[ \t\r\n]*([+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?)[ \t\r\n]*$/.exec(raw);
+    if (!match) return "unreadable";
+    const decimal = match[1].replaceAll(",", "");
+    const [whole, fraction] = decimal.split(".");
+    if (Math.abs(Number(whole)) === Number.MAX_SAFE_INTEGER && /[1-9]/.test(fraction ?? "")) return "unreadable";
+    raw = Number(decimal);
+  }
+  return typeof raw === "number" && Math.abs(raw) <= Number.MAX_SAFE_INTEGER ? raw : "unreadable";
+}
+
+function gap(reason: Gap): TableCell {
+  return { text: reason, gap: reason };
+}
+
+/** Aliases are evidence for one amount, not independent amounts or a priority order. */
+function numericCell(candidates: unknown[], column: TableColumn): TableCell {
+  const amounts = new Set<number | "unreadable">();
+  let source: unknown;
+  for (const cell of candidates) {
+    const fields = isObject(cell) ? ["value", "number"].filter(k => Object.hasOwn(cell, k)).map(k => cell[k]) : [];
+    for (const raw of fields.length ? fields : [cell]) {
+      if (raw === null) continue;
+      amounts.add(amount(raw));
+      source ??= cell;
+    }
+  }
+  if (amounts.size > 1) return gap("conflict");
+  const [value] = amounts;
+  if (value === undefined) return gap(candidates.length ? "null" : "missing");
+  if (value === "unreadable") return gap(value);
+  const cell = readStructuredCell(source, column);
+  return { ...cell, text: cell?.text || String(value), value };
+}
+
+/** A nested row can still carry other columns at top level. Only the outer `cells` is reserved. */
+function readCells(row: unknown, columns: TableColumn[], labels: unknown[], aggregates: Aggregate[]) {
+  const cells: Record<string, TableCell> = Object.create(null);
+  const metadata = isObject(row) ? row.sources ?? row.sourceIds : undefined;
+  const sources = readSources(metadata);
+  const nested = isObject(row) && Object.hasOwn(row, "cells") ? row.cells : {};
+  const entries = [
+    ...Object.entries(isObject(nested) ? nested : {}),
+    ...Object.entries(isObject(row) ? row : {}).filter(([key]) => key !== "cells"),
+  ].map(([key, value]) => ({ value, owners: columns.filter((c, i) => asColumnId(key) === c.id || key === labels[i]) }));
+  columns.forEach((column, ci) => {
+    const matches = entries.filter(entry => entry.owners.includes(column));
+    const candidates = matches.map(entry => entry.value);
+    if (Array.isArray(row) && ci < row.length) candidates.push(row[ci]);
+    if (column.kind === "sources") {
+      for (const value of candidates) {
+        // A column named sources may point back to the list already read from the row.
+        if (Array.isArray(value) && value === metadata) continue;
+        sources.push(...readSources(Array.isArray(value) ? value : [value]));
+      }
+      return;
+    }
+    const value = candidates.find(v => v != null);
+    const numeric = ["number", "currency", "percent", "bar"].includes(column.kind);
+    if (numeric || aggregates.some(a => a.column === column.id)) {
+      if (!isObject(nested)) candidates.push({}); // malformed container, never an amount
+      const result = matches.some(m => m.owners.length > 1) ? gap("conflict") : numericCell(candidates, column);
+      // Keep the gap as the amount for totals, CSV and sends. Its explanation is separate evidence.
+      if (numeric && result.gap) {
+        const qualification = isObject(value) ? cellString(value.text, value.label, value.value, value.number) : cellString(value);
+        cells[column.id] = qualification ? { ...result, qualification } : result;
+        return;
+      }
+      // A gap in the calculation doesn't make a shop name or link unreadable.
+      const display = !numeric && result.gap ? readStructuredCell(value, column) : null;
+      cells[column.id] = display ? { ...display, value: undefined, gap: result.gap } : result;
+    } else {
+      const cell = readStructuredCell(value, column);
+      if (cell) cells[column.id] = cell;
+    }
+  });
+  return { cells, sources };
 }
 
 function readAggregates(raw: unknown, columns: TableColumn[], here: Trail): Aggregate[] {
   if (!Array.isArray(raw)) return [];
   const aggregates: Aggregate[] = [];
-  raw.slice(0, 4).forEach((item: any, i: number) => {
-    const id = plain(isObject(item) ? item.column ?? item.id : undefined, 40);
-    const column = columns.find((c) => c.id === id) ?? columns[i];
+  raw.slice(0, 4).forEach((item: unknown) => {
+    const id = asColumnId(isObject(item) ? item.column : undefined);
+    const column = columns.find(c => c.id === id);
     if (!column) {
       here.drop("aggregate points to an unknown column");
       return;
     }
-    const op = OPS.find((o) => o === (isObject(item) ? item.op : undefined)) ?? "sum";
-    const label = firstText([isObject(item) ? item.label : undefined, column.label], 20) ?? op;
+    const op = OPS.find((o) => o === (isObject(item) ? item.op : undefined));
+    if (!op) return here.drop("unknown aggregate operation");
+    const label = firstText([isObject(item) ? item.label : undefined, column.label], 40) ?? op;
     aggregates.push({ column: column.id, op, label });
   });
   return aggregates;
@@ -151,45 +218,28 @@ function readAggregates(raw: unknown, columns: TableColumn[], here: Trail): Aggr
 function readStructuredTable(
   raw: any, here: Trail, caption: string | undefined, depth: number, readChild: ReadChild | undefined,
 ): TableBlock | null {
-  // `interactive` is the one word that cannot work on bare or repeated column names: a tick's name, a row's key and
-  // the message all carry the column ids, and two columns sharing one id would share a cell. The Python check refuses
-  // both shapes, so the reader refuses them too and the two never disagree about what a board can hold. A table
-  // without the word keeps reading exactly the way #41 reads it (which disambiguates a repeated id instead).
-  const typedColumns = Array.isArray(raw.columns)
-    && raw.columns.every((column: any) => isObject(column) && plain(column.id, 40));
-  if (raw.interactive === true && !typedColumns) {
-    return here.drop("interactive needs a column object with an id for every column");
-  }
-  if (raw.interactive === true) {
-    const ids = raw.columns.map((column: any) => plain(column.id, 40));
-    if (new Set(ids).size !== ids.length) return here.drop("interactive needs a different id for every column");
+  // Ticks and totals require an unambiguous id. Keep the legacy leniency for display-only text tables.
+  const numeric = Array.isArray(raw.columns) && raw.columns.some((c: unknown) => isObject(c)
+    && ["number", "currency", "percent", "bar"].some(kind => c.kind === kind));
+  if (raw.interactive === true || numeric || raw.aggregates?.length) {
+    const feature = raw.interactive === true ? "interactive" : "numeric table";
+    const ids = Array.isArray(raw.columns) ? raw.columns.map((c: unknown) => isObject(c) && asColumnId(c.id)) : [];
+    if (!ids.every(Boolean)) return here.drop(`${feature} needs a column object with an id for every column`);
+    if (new Set(ids).size !== ids.length) return here.drop(`${feature} needs a different id for every column`);
   }
   const columns = readStructuredColumns(raw.columns, here.at("columns"));
   if (!columns.length) return here.drop("table needs columns");
+  // Match the label as declared, before display trimming or fallback to a title.
+  const labels: unknown[] = columns.map((_, i) => raw.columns[i]?.label);
   const rawRows = Array.isArray(raw.rows) ? raw.rows : [];
   const infoIsAColumn = columns.some((column) => column.id === "info");
+  const aggregates = readAggregates(raw.aggregates, columns, here.at("aggregates"));
   const rows: StructuredRow[] = [];
   rawRows.slice(0, MAX_ROWS).forEach((row: any, ri: number) => {
-    const cells: Record<string, TableCell> = {};
-    let hasCell = false;
-    const sources = readSources(isObject(row) ? row.sources ?? row.sourceIds : undefined);
-    columns.forEach((column, ci) => {
-      const values = isObject(row) && isObject(row.cells) ? row.cells : row;
-      const written = isObject(values) ? values : null;
-      const key = written ? keyAt(written, column) : undefined;
-      const value: unknown = written && key !== undefined
-        ? written[key]
-        : Array.isArray(values) ? values[ci] : undefined;
-      if (column.kind === "sources") {
-        sources.push(...readSources(Array.isArray(value) ? value : value ? [value] : []));
-        return;
-      }
-      const cell = readStructuredCell(value, column);
-      if (cell) { cells[column.id] = cell; hasCell = true; }
-    });
+    const { cells, sources } = readCells(row, columns, labels, aggregates);
     // Only a structured row takes details; a table drawn inside a widget has no reader to read them with, and a table
     // with a column named "info" has that column's cell under a row's `info`, not details.
-    if (hasCell || sources.length) {
+    if (Object.keys(cells).length || sources.length) {
       const details = readChild && !infoIsAColumn && readItemInfo(row, here.at("rows").at(ri), depth, readChild);
       rows.push({ cells, sources, ...details });
     }
@@ -202,7 +252,7 @@ function readStructuredTable(
     interactive: raw.interactive === true,
     path: raw.interactive === true ? here.path : undefined,
     page: page !== null && page >= 1 && page <= 10 ? Math.floor(page) : 1,
-    aggregates: readAggregates(raw.aggregates, columns, here.at("aggregates")) });
+    aggregates });
 }
 
 /**

@@ -20,27 +20,59 @@ import { RenderCapabilities } from "../../core/renderCapabilities";
 import { BlockActions, SENT_WORDS, type SendResult } from "../../host/actions";
 import { useInfo } from "../../core/info/useInfo";
 import { Icon } from "../../lib/Icon";
-import { formatNumber } from "../../lib/format";
 import { InDisclosure } from "../layout/Containers";
 import { LongCell, PREVIEW_LIMIT } from "./LongCell";
-import { shownCell, wraps } from "./cells";
+import { shownAmount, shownCell, wraps } from "./cells";
 import { livePicks, pickedMessage, rowKey, rowMatches, selectedRows } from "./pick";
-import type { Aggregate, AggregateOp, StructuredRow, StructuredTable as TableBlock } from "./read";
+import type { Aggregate, Gap, TableColumn, StructuredRow, StructuredTable as TableBlock } from "./read";
 
 const PAGE = 10;
 
-function aggregateValue(rows: StructuredRow[], a: Aggregate): number | null {
-  const values = rows.map((r) => r.cells[a.column]?.value).filter((v): v is number => v !== undefined);
-  if (a.op === "count") return values.length;
-  if (!values.length) return null;
-  if (a.op === "sum") return values.reduce((s, v) => s + v, 0);
-  if (a.op === "avg") return values.reduce((s, v) => s + v, 0) / values.length;
-  if (a.op === "min") return Math.min(...values);
-  return Math.max(...values);
+/** Add the decimal digits together before converting back to a display number. In particular,
+ *  0.1 + 0.2 - 0.3 must not leave a tiny balance. Number strings may use scientific notation. */
+function decimalSum(values: number[]): number {
+  const parts = values.map(value => {
+    const [digits, exponent] = String(value).split("e");
+    const scale = (digits.split(".")[1]?.length ?? 0) - Number(exponent ?? 0);
+    return { units: BigInt(digits.replace(".", "")), scale };
+  });
+  const scale = Math.max(...parts.map(p => p.scale));
+  const units = parts.reduce((sum, p) => sum + p.units * 10n ** BigInt(scale - p.scale), 0n);
+  return Number(`${units}e${-scale}`);
 }
 
-function aggregateLabel(op: AggregateOp): string {
-  return { sum: "Total", avg: "Average", min: "Lowest", max: "Highest", count: "Count" }[op];
+/** Use all matches, not just the current page. A partial statistic must carry its coverage. */
+function footer(rows: StructuredRow[], column: TableColumn, a: Aggregate, query: string) {
+  const values: number[] = [];
+  const gaps = new Map<Gap, number>();
+  for (const row of rows) {
+    const cell = row.cells[column.id];
+    if (cell?.value !== undefined) values.push(cell.value);
+    else {
+      const reason = cell?.gap ?? "missing";
+      gaps.set(reason, (gaps.get(reason) ?? 0) + 1);
+    }
+  }
+  const count = values.length;
+  const withheld = !count || gaps.has("conflict");
+  let label = { sum: "Total", avg: "Average", min: "Minimum", max: "Maximum", count: "Count" }[a.op];
+  let scope = query ? `Filter “${query}”` : "All rows";
+  if (withheld || gaps.size) {
+    const reasons = [...gaps].map(([reason, n]) => `${n} ${reason}`).join(", ") || "no matches";
+    scope += `; ${count} of ${rows.length}, ${rows.length - count} omitted (${reasons})`;
+    const status = withheld ? "Withheld" : "Subtotal";
+    label = a.op === "sum" ? (withheld ? "Withheld · Sum" : status) : `${status} · ${label}`;
+  } else if (a.label !== column.label && a.label !== label) {
+    label = `${a.label} · ${label}`;
+  }
+  let result = "";
+  if (a.op === "count") result = `: ${count}`;
+  else if (!withheld) {
+    const sum = decimalSum(values);
+    const value = { sum, avg: sum / count, min: Math.min(...values), max: Math.max(...values) }[a.op];
+    result = `: ${shownAmount(value, column)}`;
+  }
+  return <><span className="hb-table-aggregate-label">{label}</span>{result} ({scope})</>;
 }
 
 /** What the button says: a process ("Select") while nothing is ticked, an action ("Send") once something is.
@@ -181,15 +213,13 @@ export function StructuredTable(table: TableBlock) {
           <tfoot>
             <tr>
               {interactive && <td className="hb-pick" />}
-              {columns.map((column, ci) => {
-                const a = aggregates.find((item) => item.column === column.id);
-                if (!a) return <td key={column.id} />;
-                const value = aggregateValue(filtered, a);
-                return <td key={column.id}>
-                  <span className="hb-table-aggregate-label">{ci === 0 ? a.label : aggregateLabel(a.op)}</span>
-                  {value !== null ? ` ${formatNumber(value)}` : ` ${shownCell(undefined, column)}`}
-                </td>;
-              })}
+              {columns.map(column => (
+                <td key={column.id}>
+                  {aggregates.filter(a => a.column === column.id).map((a, i) => (
+                    <div key={i}>{footer(filtered, column, a, searching ? query.trim() : "")}</div>
+                  ))}
+                </td>
+              ))}
             </tr>
           </tfoot>
         )}
@@ -309,9 +339,11 @@ function TableRow({ row, rows, columns, id, first, span, sticky, pick, previousl
             <input type="checkbox" checked={pick.checked} onChange={pick.onChange} aria-label={pick.label} />
           </td>
         )}
-        {columns.map((column, ci) => (
-          <td key={column.id} className={cellClass(
-            column.align, sticky && ci === 0, wraps(row.cells[column.id]?.text ?? "", column.kind),
+        {columns.map((column, ci) => {
+          const cell = row.cells[column.id];
+          const original = cell?.qualification ?? cell?.text;
+          return <td key={column.id} className={cellClass(
+            column.align, sticky && ci === 0, wraps(cell?.text ?? "", column.kind),
           )}>
             {column.kind === "sources" ? (
               <span className="hb-table-sources">
@@ -323,27 +355,26 @@ function TableRow({ row, rows, columns, id, first, span, sticky, pick, previousl
                 ) : <span key={si}>{s.label}</span>
                 ) : <span className="hb-table-empty">{shownCell(undefined, column)}</span>}
               </span>
-            ) : row.cells[column.id]?.text.length > PREVIEW_LIMIT ? (
+            ) : original && original.length > PREVIEW_LIMIT ? (
               <>
-                {row.cells[column.id].value !== undefined && shownCell(row.cells[column.id], column) !== row.cells[column.id].text &&
-                  <span>{shownCell(row.cells[column.id], column)}</span>}
-                <LongCell text={row.cells[column.id].text} location={`row ${rowNumber}, ${column.label}`}
-                  href={externalResources && column.kind === "link" ? row.cells[column.id].url : undefined} />
+                {shownCell(cell, column) !== original && <span>{shownCell(cell, column)}</span>}
+                <LongCell text={original} location={`row ${rowNumber}, ${column.label}`}
+                  href={externalResources && column.kind === "link" ? cell.url : undefined} />
               </>
             ) : column.kind === "bar" ? (
               <span className="hb-table-bar">
                 <span className="hb-table-bar-fill"
-                  style={{ width: `${Math.min(100, Math.max(0, ((row.cells[column.id]?.value ?? 0) / (column.max ?? Math.max(1, ...rows.map((r) => r.cells[column.id]?.value ?? 0)))) * 100))}%` }} />
-                <span className="hb-table-bar-value">{shownCell(row.cells[column.id], column)}</span>
+                  style={{ width: `${Math.min(100, Math.max(0, ((cell?.value ?? 0) / (column.max ?? Math.max(1, ...rows.map((r) => r.cells[column.id]?.value ?? 0)))) * 100))}%` }} />
+                <span className="hb-table-bar-value">{shownCell(cell, column)}</span>
               </span>
             ) : column.kind === "badge" ? (
-              <span className={`hb-chip hb-chip-${row.cells[column.id]?.tone ?? column.tone ?? "plain"}`}>
-                {shownCell(row.cells[column.id], column)}
+              <span className={`hb-chip hb-chip-${cell?.tone ?? column.tone ?? "plain"}`}>
+                {shownCell(cell, column)}
               </span>
-            ) : column.kind === "link" && externalResources && row.cells[column.id]?.url ? (
-              <a href={row.cells[column.id].url} target="_blank" rel="noreferrer">{shownCell(row.cells[column.id], column)}</a>
+            ) : column.kind === "link" && externalResources && cell?.url ? (
+              <a href={cell.url} target="_blank" rel="noreferrer">{shownCell(cell, column)}</a>
             ) : (
-              <span>{shownCell(row.cells[column.id], column)}</span>
+              <span>{shownCell(cell, column)}</span>
             )}
             {ci === 0 && previouslySent && (
               <span
@@ -359,8 +390,8 @@ function TableRow({ row, rows, columns, id, first, span, sticky, pick, previousl
               <span className="hb-table-source-hint" aria-label={`Sources: ${row.sources.map((s) => s.label).join(", ")}`}>•</span>
             )}
             {ci === 0 && details.mark}
-          </td>
-        ))}
+          </td>;
+        })}
       </tr>
       {details.peek && <tr className="hb-info-peek-row"><td colSpan={span}>{details.peek}</td></tr>}
     </>

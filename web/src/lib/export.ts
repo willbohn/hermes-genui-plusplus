@@ -402,7 +402,7 @@ export async function chartPng(
 /** A table block's own tabular data — the table as the BOARD said it, never the reader's view of it. Two shapes
  *  reach this on the current base (web/src/blocks/table/read.ts): the legacy list of column words and rows of
  *  cell words, kept VERBATIM; and #41's structured table, read back into the same grid — headers are the column
- *  labels, a number-family cell (number, currency, percent, bar) travels as its RAW value where it has one, a
+ *  labels with units, a number-family cell (number, currency, percent, bar) travels as its RAW value where it has one, a
  *  sources column joins the row's source labels with ", " — the very word the table says — and everything
  *  else travels as the word it shows. The reader's view (the filter box, the sort ticks, the paged window,
  *  the computed aggregate footer) is state and arithmetic on the page; none of it is stored data, none of it
@@ -414,7 +414,10 @@ function isStructuredTable(block: TableBlock): block is StructuredTable {
 
 function tableWords(block: TableBlock): { headers: string[]; rows: string[][] } {
   if (isStructuredTable(block)) {
-    const headers = block.columns.map((col) => col.label);
+    const headers = block.columns.map(col => {
+      const unit = col.unit ?? (col.kind === "percent" ? "%" : "");
+      return unit ? `${col.label} (${unit})` : col.label;
+    });
     const numberFamily = new Set(["number", "currency", "percent", "bar"]);
     const rows = block.rows.map((row) => block.columns.map((col) => {
       if (col.kind === "sources") return row.sources.map((s) => s.label).join(", ");  // the very word the table says

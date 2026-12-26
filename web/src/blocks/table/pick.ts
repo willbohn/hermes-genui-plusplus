@@ -20,6 +20,7 @@ export function rowHaystack(row: StructuredRow, columns: TableColumn[]): string 
     const cell = row.cells[column.id];
     if (!cell) continue;
     parts.push(cell.text, shownCell(cell, column));
+    if (cell.qualification) parts.push(cell.qualification);
     if (cell.value !== undefined) parts.push(String(cell.value));
   }
   for (const source of row.sources) parts.push(source.label);
@@ -40,7 +41,7 @@ export function rowKey(row: StructuredRow, columns: TableColumn[]): string {
   return JSON.stringify([
     columns.map((column) => {
       const cell = row.cells[column.id];
-      return cell ? [column.id, cell.text, cell.value ?? null, cell.url ?? null] : null;
+      return cell ? [column.id, cell.text, cell.value ?? null, cell.url ?? null, cell.qualification ?? null] : null;
     }),
     row.sources.map((source) => [source.label, source.url ?? null]),
   ]);

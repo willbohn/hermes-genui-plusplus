@@ -83,6 +83,26 @@ it("retains long source labels and formatted values with a separate qualificatio
   expect(screen.getAllByText((_, node) => node?.textContent === exact)).toHaveLength(2);
 });
 
+it("keeps a long qualification beside a numeric gap without counting it as money", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { language: "en-US", clipboard: { writeText } });
+  const { container } = render(<Blocks blocks={readBlocks([{ type: "table", filterable: true,
+    columns: [{ id: "spend", label: "Spend", kind: "currency", unit: "$" }],
+    rows: [{ cells: { spend: { value: 1200 } } }, { spend: 1800 }, { spend: { value: null, text: exact } }],
+    aggregates: [{ column: "spend", op: "sum" }],
+  }])} />);
+  const footer = () => container.querySelector("tfoot")?.textContent;
+  expect(footer()).toContain("Subtotal: $3,000 (All rows; 2 of 3, 1 omitted (1 null))");
+  expect(container.querySelector("tbody tr:last-child")?.textContent).toContain("null");
+  fireEvent.click(button("Expand cell, row 3, Spend"));
+  expect(container.querySelector(".hb-cell-text")?.textContent).toBe(exact);
+  fireEvent.click(button("Copy cell, row 3, Spend"));
+  expect(await screen.findByText("Copied")).toBeTruthy();
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(exact);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "QUALIFICATION" } });
+  expect(footer()).toContain("Withheld · Sum (Filter “QUALIFICATION”; 0 of 1, 1 omitted (1 null))");
+});
+
 it("does not invent a missing original or offer the previous board's text after refresh", () => {
   const board = (note: string) => <Blocks blocks={readBlocks([{ type: "table", columns: ["Note"], rows: [[note]] }])} />;
   const { rerender } = render(board(exact));

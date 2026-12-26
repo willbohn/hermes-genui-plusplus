@@ -311,6 +311,11 @@ def test_a_repeated_column_id_is_refused_on_both_sides():
     assert check_blocks([repeated]) == ["0.columns.1: column id is missing or used twice"]
 
 
+def test_duplicate_normalized_table_ids_are_refused() -> None:
+    table = {"type": "table", "columns": [{"id": "Net Spend"}, {"id": " net-spend "}], "rows": [{"net-spend": 5}]}
+    assert check_blocks([table]) == ["0.columns.1: column id is missing or used twice"]
+
+
 def test_interactive_on_a_plain_table_is_accepted_and_ignored():
     # The word belongs to the structured form. The reader drops it on a plain table, so the check accepts that table
     # and still checks it as the plain table it is: the check must never refuse what the reader draws.
