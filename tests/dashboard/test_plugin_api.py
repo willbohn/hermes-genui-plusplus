@@ -1,4 +1,8 @@
 import importlib.util
+import json
+from collections import Counter
+from pathlib import Path
+from types import ModuleType
 
 import pytest
 from fastapi import FastAPI
@@ -378,6 +382,61 @@ def test_there_is_no_export_route_to_ask(client, tmp_path):
 
 
 # --- the markdown door: ONE writer, asked at export time (the maintainer's reshape of offer #6) --------------
+
+TABLES = json.loads((ROOT / "tests/fixtures/table.corpus.json").read_text(encoding="utf-8"))
+
+
+def money(value: int | float | str, unit: str) -> str:
+    if isinstance(value, str):
+        return value
+    return f"{'-' if value < 0 else ''}{unit}{abs(value):,}"
+
+
+@pytest.mark.parametrize("case", TABLES, ids=[c["name"] for c in TABLES])
+def test_table_totals_in_chat_and_downloads(client: tuple[TestClient, ModuleType], tmp_path: Path, case: dict) -> None:
+    load_plugin_package()
+    writer = importlib.import_module("hermes_genui.hooks.text_fallback")
+    http, api = client
+    table, cells, expected = case["block"], case["cells"], case["all"]
+    column = table["columns"][-1]
+    reasons = Counter(x for x in cells if isinstance(x, str))
+    for op in ("sum", "count", "avg", "min", "max"):
+        aggregate = {"op": op, "column": column["id"]}
+        block = table if op == "sum" else {**table, "aggregates": [aggregate]}
+        board = {"blocks": [block]}
+        key = api.store.save(board, root=tmp_path)
+        assert http.get(f"/blocks/{key}").json()["stored"] == board
+        download = http.get(f"/blocks/{key}/markdown").json()["markdown"]
+        chat = writer.blocks_as_text([block])
+        rows = [line.split(" | ")[-1].strip(" |") for line in download.splitlines()[2:-1]]
+        assert rows == [money(x, column["unit"]) for x in cells], download
+        assert column["label"] in download.splitlines()[0]
+        if case["name"] == "filtered":
+            assert "| east | $0 |" in download
+        footer = download.splitlines()[-1]
+        assert chat.endswith(footer) and "All rows" in footer
+        if expected["status"] != "total" or op == "sum":
+            assert expected["status"].capitalize() in footer
+        if op != "sum":
+            assert {"avg": "Average", "min": "Minimum", "max": "Maximum", "count": "Count"}[op] in footer
+        assert column["label"] in footer
+        if expected["status"] != "total":
+            assert "Total" not in footer
+            assert f"{expected['count']} of {len(cells)}" in footer
+            assert f"{expected['omitted']} omitted" in footer
+            for why, count in reasons.items():
+                assert f"{count} {why}" in footer
+        if op == "count":
+            assert f"Count: {expected['count']} " in footer and column["unit"] not in footer
+        elif expected[op] is None:
+            assert column["unit"] not in footer and ": " not in footer
+        else:
+            assert f": {money(expected[op], column['unit'])} " in footer
+        if case["name"] == "mixed":
+            assert chat == download
+            if op == "sum":
+                assert "Total: $3,000 " in footer and "$1,200" not in footer
+
 
 def test_markdown_answers_the_boards_own_text_whole(client, tmp_path):
     """GET /blocks/<id>/markdown says EXACTLY what the chat serializer says about this board, uncapped —
