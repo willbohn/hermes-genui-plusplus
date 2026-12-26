@@ -1,0 +1,29 @@
+{
+  "valid": {
+    "schema": 2, "kind": "dependency",
+    "finding": "Hold release until Build passes.", "caveat": "Timing unknown.", "source": "Job log",
+    "nodes": [{"id": "b", "label": "Build"}, {"id": "t1", "label": "Test"}, {"id": "t2", "label": "Test"}],
+    "edges": [["b", "t1"], ["b", "t2"], ["t2", "b"]]
+  },
+  "fallback": [
+    "Finding: Hold release until Build passes.", "Caveat: Timing unknown.", "Source: Job log",
+    "Job b: Build", "Job t1: Test", "Job t2: Test",
+    "b must finish before t1", "b must finish before t2", "t2 must finish before b"
+  ],
+  "series": {
+    "schema": 2, "kind": "series",
+    "finding": "No trend established.", "caveat": "One reading missing.", "source": "Sample gauge",
+    "unit": "ms",
+    "points": [{"at": "2028-02-29T23:59:59Z", "value": 0}, {"at": "2028-03-01T00:00:00Z", "value": null}]
+  },
+  "malformed": {
+    "schema": 2, "kind": "dependency",
+    "finding": "Hold release until Build passes.", "caveat": "Timing unknown.", "source": "Job log",
+    "nodes": [{"id": "b", "label": "Build"}], "edges": [["b", "t1"]]
+  },
+  "unknown": {
+    "schema": 99, "kind": "dependency",
+    "finding": "Hold release until Build passes.", "caveat": "Timing unknown.", "source": "Job log",
+    "nodes": [{"id": "b", "label": "Build"}, {"id": "t", "label": "Test"}], "edges": [["b", "t"]]
+  }
+}
