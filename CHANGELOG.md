@@ -7,6 +7,7 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 ### Added
 
 - [Isolated build and installation checks](tests/isolated-install.md) for both renderers, plugin discovery and legacy calls.
+- [Report accessibility checks](tests/accessibility.md) compare a flow with its full text, even when drawing fails.
 - A [service comparison helper](core/coverage.md) shows coverage and gaps beside the finding. It withholds
   rankings when readings are missing, duplicated, or not confirmed comparable.
 - [GenUI++ upstream review policy](UPSTREAM.md) with a worked control chart decision and independent release pins.
