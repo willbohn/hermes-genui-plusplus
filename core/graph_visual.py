@@ -79,8 +79,10 @@ def select(report: Report, *, mermaid: bool = True, svg: bool = True, encode: En
         edges = [(ids[a], ids[b]) for a, b in graph["edges"]]
         key = [f"{alias} = {line}" for alias, line in zip(ids.values(), lines[3:3 + len(ids)], strict=True)]
         lines[3:3 + len(ids)] = key
+        # At 320 px a self-loop can shrink four jobs below 13 px, even in a connected graph.
+        job_limit = 3 if any(a == b for a, b in edges) else 4
         # Keep every declaration, including isolated jobs. No user strings in the grammar.
-        if mermaid and len(ids) <= 4 and len(edges) <= 4:
+        if mermaid and len(ids) <= job_limit and len(edges) <= 4:
             diagram = ["flowchart TD", *(f"  {name}" for name in ids.values()), *(f"  {a} --> {b}" for a, b in edges)]
             return Visual("\n".join(lines), "mermaid", "\n".join(diagram).encode())
     text = "\n".join(lines)

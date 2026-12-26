@@ -1,8 +1,8 @@
 # Choose a portable graph visual
 
 Keep the finding, caveat, source and exact data in text even when a drawing works. In the phone-width
-control, Mermaid preserved the dependency cycle in 63 bytes of source. The sequence diagram also parsed,
-but its labels shrank to 11.38 px. Use local SVG for that case. On all nine examples SVG was smaller
+control, Mermaid preserved the dependency cycle in 63 bytes of source. Four-job self-loops and the sequence
+diagram also parsed, but their labels fell below 13 px. Use local SVG for those cases. On all 11 examples SVG was smaller
 than either raster, and lossless WebP was smaller than PNG.
 
 ## Fidelity matrix
@@ -15,6 +15,7 @@ client requirements. A smaller file cannot compensate for a wrong arrow or missi
 | Graph | Desktop | Webapp | What rules out a visual |
 | --- | --- | --- | --- |
 | Branching dependency | Mermaid | Mermaid | Shared jobs split, two Tests merge, an isolated job vanishes or the back edge reverses. Use generated IDs with a visible key. |
+| Four jobs with a self-loop | SVG | SVG | Mermaid shrinks the labels even when all jobs connect. Keep each job in the key and show the loop as an arrow from the job to itself. |
 | UTC series | SVG | SVG | A line implies continuity or turns missing into zero. Show a dated reading list, not a trend. |
 | Sequence | SVG | SVG | Default Mermaid is too small here. Consider it at wider sizes only with explicit order, sender, receiver, retry and response. |
 | Gantt | SVG | SVG | Calendar defaults shift a boundary. Show UTC, leap day, exclusive ends, overlap and the milestone. |
@@ -38,8 +39,9 @@ The selector does no I/O. It does not change the [dependency appendix](report-ou
 - Refuse a warning, missing source, wrong schema or mismatched projection. Never infer data from a preview.
 - Always display `text` as literal text before the optional `data`. Display `warning` when present.
   Use `format` to distinguish UTF-8 Mermaid source from image bytes. No particular reader is required.
-- For at most four jobs and four edges, allow Mermaid with generated aliases only. This is a complexity
-  cap, not a guarantee of fit. If unavailable, unreadable or rejected, retry with `mermaid=False`.
+- Allow Mermaid with generated aliases for at most four edges and four jobs, or **three jobs if any
+  edge is a self-loop**. Larger layouts go straight to the image path without requiring a renderer.
+  These limits do not guarantee fit. If Mermaid is unavailable, unreadable or rejected, retry with `mermaid=False`.
   A reader that ignores the fence can still use the key and full directed pairs.
 - Otherwise generate a 320 px SVG locally. Each edge gets its own arrow row. Skip the visual with a warning
   if a key contains non-ASCII text or a key or reading exceeds 28 characters. Never rasterize a clipped layout.
@@ -55,10 +57,12 @@ The selector does no I/O. It does not change the [dependency appendix](report-ou
 
 [The offline probe](test_visual_formats.py) loads the native directive with a test SDK and the standalone
 bundle separately. It checks the text blocks in each entry, then measures the same export examples **beside**
-the blocks, not inside a live client. The first two use [published synthetic data](fixtures/graphs.json).
+the blocks, not inside a live client. It publishes and reads [synthetic data](fixtures/graphs.json) for
+the dependency and series cases. Both loop variants add a fourth job labeled `%% click`.
 It checks label contents, bounds, pairwise overlap and effective font size in a 320 px slot at a 375 × 812
-viewport. All SVG labels measured 16 px. Mermaid dependency and state labels measured 16 px. Sequence
-failed the 13 px floor in both runs per entry. The browser reported no page requests.
+viewport. All SVG labels measured 16 px. Mermaid labels measured 16 px for the original dependency cycle
+and state diagram. They fell to 10.77 px for an isolated loop, 12.32 px for a loop with three outgoing
+branches and 11.38 px for the sequence. Both entries gave the same sizes and made no page requests.
 
 Bytes per visual, excluding common text, Markdown wrappers and reader software. Mermaid counts source,
 not a rendered SVG. A dash means no candidate tested. Pairs show native then standalone when different.
@@ -68,6 +72,8 @@ Playwright 1.66.1, Pillow 13.0.0 and libwebp 1.6.0.
 | Example | SVG labels | Mermaid | SVG | WebP | PNG |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Dependency | 9 | 63 | 720 | 1740 | 5336 |
+| Isolated self-loop | 6 | 44 | 507 | 2174 | 6591 |
+| Connected self-loop | 12 | 80 | 903 | 2436 | 7770 |
 | Series | 4 | – | 438 | 2680 | 8849 |
 | Sequence | 3 | 60 | 428 | 1586 | 6668 |
 | Gantt | 4 | – | 430 | 2072 | 7341 |
