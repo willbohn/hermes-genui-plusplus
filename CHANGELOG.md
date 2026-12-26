@@ -2,6 +2,12 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- [GenUI++ upstream review policy](UPSTREAM.md) with a worked control chart decision and independent release pins.
+
 ## 0.5.0 — details behind every item, and many more charts
 
 A board stays a clean summary, and everything else waits one tap away. Most of the chart work and many of the fixes
