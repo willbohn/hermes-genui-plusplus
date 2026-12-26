@@ -1,5 +1,5 @@
 // Containers only arrange blocks that are already drawn: side by side, in a titled card, or in a grid.
-import { isValidElement, useState, type ReactNode } from "react";
+import { createContext, isValidElement, useState, type ReactNode } from "react";
 import { InlineText } from "../../lib/InlineText";
 import { slotList } from "../../core/drawSlot";
 
@@ -36,6 +36,9 @@ export function Columns({ children }: { children: ReactNode[] }) {
   return <div className="hb-columns">{children.map((child, i) => <div key={cellKey(child, i)} className="hb-column">{child}</div>)}</div>;
 }
 
+// Opening a closed section is already the reader's request for the whole table.
+export const InDisclosure = createContext(false);
+
 /** A titled card. collapsed: an accordion that starts closed; click the title to open it. */
 export function Section({ title, collapsed, children }: { title?: string; collapsed: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(!collapsed);
@@ -56,7 +59,9 @@ export function Section({ title, collapsed, children }: { title?: string; collap
           <path d="M9 6l6 6-6 6" />
         </svg>
       </button>
-      {open && <div className="hb-section-body hb-appear">{slotList(children)}</div>}
+      {open && <div className="hb-section-body hb-appear">
+        <InDisclosure.Provider value={true}>{slotList(children)}</InDisclosure.Provider>
+      </div>}
     </div>
   );
 }

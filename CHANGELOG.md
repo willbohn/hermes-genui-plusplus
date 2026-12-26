@@ -11,6 +11,11 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - An experimental local reader can recover a dependency report's original graph and full table alongside later
   note edits. It warns and returns no source if it cannot verify the association. Legacy downloads are unchanged.
 
+### Fixed
+
+- Long table cells keep their saved text instead of stopping at the 500-unit preview. Expand or copy a cell
+  with the keyboard. Open a collapsed section to see every row, or show all matching rows on a paged table.
+
 ## 0.5.0 — details behind every item, and many more charts
 
 A board stays a clean summary, and everything else waits one tap away. Most of the chart work and many of the fixes

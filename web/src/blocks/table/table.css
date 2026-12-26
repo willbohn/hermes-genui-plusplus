@@ -64,6 +64,15 @@
 .hb-table td.hb-first { font-weight: 600; }
 .hb-table td.hb-num { text-align: right; }
 .hb-table td.hb-wrap { min-width: 180px; white-space: normal; }
+/* Keep controls before the text so expanding a tall cell leaves the focused button in view. */
+.hb-long-cell { display: block; min-width: 10em; max-width: min(36em, 70vw); white-space: normal;
+  overflow-wrap: anywhere; text-align: left; cursor: text; }
+.hb-cell-text { white-space: pre-wrap; user-select: text; }
+.hb-cell-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+.hb-cell-tools button, .hb-table-scope { min-height: 28px; padding: 3px 8px; border: 1px solid var(--hb-line-strong);
+  border-radius: 8px; background: var(--hb-well); color: var(--hb-ink); font: inherit; cursor: pointer; }
+.hb-table-scope { margin: 6px 10px; }
+.hb-cell-tools button:focus-visible, .hb-table-scope:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }
 /* Sorting: a faint ↕ on the header under the pointer, ↑ or ↓ on the sorted one. */
 .hb-sort { opacity: 0; font-weight: 400; letter-spacing: 0; transition: opacity 0.12s var(--hb-ease-out); }
 .hb-table th:hover .hb-sort, .hb-table th button:focus-visible .hb-sort { opacity: 0.6; }
