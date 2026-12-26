@@ -29,16 +29,20 @@ MAX_DEPTH = 6
 RENDERERS = {kind: render for kind, (_, render) in {**TYPES, **PAGE_TYPES}.items() if kind not in LAYOUT_TYPES}
 
 
-def _render(block: object, depth: int, labels: dict) -> list[str]:
+def _render(block: object, depth: int, labels: dict, full: bool) -> list[str]:
     """One block as text pieces (a container gives one piece per child). Unknown types and includes give none. A steps
     block names the boxes it changes with `labels` from the flow it is for."""
     if not isinstance(block, dict) or depth > MAX_DEPTH:
         return []
     kind = block.get("type")
+    if not isinstance(kind, str):
+        return []
     if kind in LAYOUT_TYPES:
         _, render = TYPES[kind]
-        return render(block, depth, lambda children, deeper: _pieces(children, deeper, labels))
-    if kind == "steps":
+        return render(block, depth, lambda children, deeper: _pieces(children, deeper, labels, full))
+    if kind == "table":
+        text = RENDERERS[kind](block, full=full)
+    elif kind == "steps":
         text = text_steps(block, labels.get(block.get("for")))
     else:
         renderer = RENDERERS.get(kind)
@@ -48,17 +52,17 @@ def _render(block: object, depth: int, labels: dict) -> list[str]:
     return [text] if text else []
 
 
-def _render_safely(block: object, depth: int, labels: dict) -> list[str]:
+def _render_safely(block: object, depth: int, labels: dict, full: bool) -> list[str]:
     try:
-        return _render(block, depth, labels)
+        return _render(block, depth, labels, full)
     except Exception:  # a malformed block is skipped: the reply must still go out
         return []
 
 
-def _pieces(blocks: list, depth: int, labels: dict) -> list[str]:
+def _pieces(blocks: list, depth: int, labels: dict, full: bool) -> list[str]:
     out: list[str] = []
     for block in blocks:
-        out += _render_safely(block, depth, labels)
+        out += _render_safely(block, depth, labels, full)
     return out
 
 
@@ -129,7 +133,7 @@ def blocks_as_text(blocks: list, limit: int | None = LIMIT) -> str:
         labels = _flow_labels(blocks)
     except Exception:  # odd ids (unhashable, say) only cost the labels
         labels = {}
-    return _fit(_pieces(blocks, 0, labels), limit)
+    return _fit(_pieces(blocks, 0, labels, limit is None), limit)
 
 
 # A tag alone on its line (spaces around it allowed), the way the model pastes it: ::blocks{id="7f3a09bc"}

@@ -379,7 +379,7 @@ def test_structured_table_reads_as_markdown_with_footer():
         "| Shop | Spend | Share | From |\n"
         "| --- | --- | --- | --- |\n"
         "| A | $1,200 | 40% | POS, Bank |\n"
-        "_Spend: 1,200_"
+        "_Spend · Total: $1,200 (All rows)_"
     )
 
 

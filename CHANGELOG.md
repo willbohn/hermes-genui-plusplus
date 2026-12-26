@@ -17,10 +17,15 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - An experimental local reader can recover a dependency report's original graph and full table alongside later
   note edits. It warns and returns no source if it cannot verify the association. Legacy downloads are unchanged.
 - [Structured table examples](tests/table-contract.md) define when to show a total, label a subtotal or withhold
-  the amount. These are shared test cases, not a change to the renderers.
+  the amount.
 
 ### Fixed
 
+- Structured tables keep flat and nested amounts together. Chat, the board and Markdown now show $3,000
+  for $1,200 plus $1,800. Partial results name the omissions, and conflicting values withhold the amount.
+  CSV headers include units, and numeric gaps no longer erase rows. The board matches exact label keys
+  like Markdown. Shop names stay visible even when `cells` is malformed or a count has no readable
+  amounts. CSV no longer repeats the row's source list.
 - When a dependency report's note changes before sharing, the local publisher can now save both revisions.
   The original native renderers then restore checklist ticks even after those revisions expire. This does not
   repair older boards with missing history.

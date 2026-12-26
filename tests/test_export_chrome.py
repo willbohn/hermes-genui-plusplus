@@ -1369,6 +1369,26 @@ class TestBoardFiles:
     def open_menu(self, cdp: CDP) -> None:
         click_until(cdp, MENU_BUTTON, "!!document.querySelector('.hb-export-menu')", scroll=".hb-tag > .hb-export")
 
+    def test_mixed_rows_in_the_three_downloads(self) -> None:
+        cases = json.loads((REPO / "tests/fixtures/table.corpus.json").read_text(encoding="utf-8"))
+        board = {"blocks": [next(c["block"] for c in cases if c["name"] == "mixed")]}
+        assert tf is not None
+        markdown = tf.blocks_as_text(board["blocks"], limit=None)
+        data = {**board, "__md__": {"1": markdown}}
+        with chrome_export_page(data, bundle(), door_off=False, chart_required=False,
+                                minimum_exports=1, narrow=True, dark=True) as (cdp, downloads):
+            assert cdp.js("document.querySelector('tfoot').textContent") == "Total: $3,000 (All rows)"
+            click_corner(cdp, 0)
+            csv_file = wait_file_diag(cdp, downloads, "table.csv")
+            assert csv_file.decode("utf-8-sig") == "Spend ($)\r\n1200\r\n1800\r\n"
+            self.open_menu(cdp)
+            real_click(cdp, MENU_ITEM_1)
+            report = wait_file_diag(cdp, downloads, "board-7f3a09bc.md").decode("utf-8")
+            assert "| $1,200 |\n| $1,800 |\n_Spend · Total: $3,000 (All rows)_" in report
+            self.open_menu(cdp)
+            real_click(cdp, MENU_ITEM_2)
+            assert json.loads(wait_file_diag(cdp, downloads, "board-7f3a09bc.json")) == board
+
     def test_markdown_asks_the_writer_once_and_downloads_its_answer_verbatim(self):
         js = bundle()
         with chrome_export_page({**BOARD, "__md__": {"1": MD_BODY}}, js, door_off=False) as (cdp, downloads):

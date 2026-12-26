@@ -1,4 +1,8 @@
 import importlib.util
+import json
+from collections import Counter
+from pathlib import Path
+from types import ModuleType
 
 import pytest
 from fastapi import FastAPI
@@ -378,6 +382,116 @@ def test_there_is_no_export_route_to_ask(client, tmp_path):
 
 
 # --- the markdown door: ONE writer, asked at export time (the maintainer's reshape of offer #6) --------------
+
+TABLES = json.loads((ROOT / "tests/fixtures/table.corpus.json").read_text(encoding="utf-8"))
+
+
+def money(value: int | float | str, unit: str) -> str:
+    if isinstance(value, str):
+        return value
+    return f"{'-' if value < 0 else ''}{unit}{abs(value):,}"
+
+
+@pytest.mark.parametrize(("key", "first", "result"), [
+    ("Amount paid ", "$1,200", "Total: $3,000"),
+    ("Amount paid", "missing", "Subtotal: $1,800"),
+])
+def test_exact_table_label(client: tuple[TestClient, ModuleType], tmp_path: Path,
+                           key: str, first: str, result: str) -> None:
+    http, api = client
+    mixed = TABLES[0]["block"]
+    block = {**mixed, "columns": [{**mixed["columns"][0], "label": "Amount paid "}],
+             "rows": [{key: 1200}, {"spend": 1800}]}
+    board_id = api.store.save({"blocks": [block]}, root=tmp_path)
+    markdown = http.get(f"/blocks/{board_id}/markdown").json()["markdown"]
+    assert f"| {first} |\n| $1,800 |" in markdown
+    assert result in markdown.splitlines()[-1]
+
+
+def test_table_sources_once_per_input(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
+    http, api = client
+    mixed = TABLES[0]["block"]
+    sources = [{"label": "POS"}]
+    block = {**mixed, "columns": [*mixed["columns"], {"id": "sources", "label": "Sources", "kind": "sources"}],
+             "rows": [{"cells": {"spend": 1200}, "sources": sources},
+                      {"cells": {"spend": 1800, "sources": [{"label": "Bank"}]}, "sources": sources}]}
+    board_id = api.store.save({"blocks": [block]}, root=tmp_path)
+    markdown = http.get(f"/blocks/{board_id}/markdown").json()["markdown"]
+    assert "| $1,200 | POS |\n| $1,800 | POS, Bank |" in markdown
+
+
+@pytest.mark.parametrize(("cells", "gap"), [([], "unreadable"), (None, "unreadable"), ({}, "missing")])
+def test_flat_name_survives_bad_cells(client: tuple[TestClient, ModuleType], tmp_path: Path,
+                                      cells: object, gap: str) -> None:
+    load_plugin_package()
+    writer = importlib.import_module("hermes_genui.hooks.text_fallback")
+    http, api = client
+    filtered = next(case["block"] for case in TABLES if case["name"] == "filtered")
+    block = {**filtered, "rows": [{"cells": cells, "shop": "East"}, {"shop": "West", "spend": 1800}]}
+    board_id = api.store.save({"blocks": [block]}, root=tmp_path)
+    download = http.get(f"/blocks/{board_id}/markdown").json()["markdown"]
+    chat = writer.blocks_as_text([block])
+    assert chat == download
+    assert f"| East | {gap} |\n| West | $1,800 |" in chat
+    assert f"Subtotal: $1,800 (All rows; 1 of 2, 1 omitted (1 {gap}))" in chat
+
+
+def test_count_keeps_shop_names(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
+    http, api = client
+    block = {"type": "table", "columns": [{"id": "shop", "label": "Shop", "kind": "text"}],
+             "rows": [{"cells": {"shop": {"text": "East"}}}, {"shop": "West"}],
+             "aggregates": [{"column": "shop", "op": "count"}]}
+    board_id = api.store.save({"blocks": [block]}, root=tmp_path)
+    markdown = http.get(f"/blocks/{board_id}/markdown").json()["markdown"]
+    assert "| East |\n| West |" in markdown
+    assert "Withheld · Count: 0" in markdown and "2 unreadable" in markdown
+
+
+@pytest.mark.parametrize("case", TABLES, ids=[c["name"] for c in TABLES])
+def test_table_totals_in_chat_and_downloads(client: tuple[TestClient, ModuleType], tmp_path: Path, case: dict) -> None:
+    load_plugin_package()
+    writer = importlib.import_module("hermes_genui.hooks.text_fallback")
+    http, api = client
+    table, cells, expected = case["block"], case["cells"], case["all"]
+    column = table["columns"][-1]
+    reasons = Counter(x for x in cells if isinstance(x, str))
+    for op in ("sum", "count", "avg", "min", "max"):
+        aggregate = {"op": op, "column": column["id"]}
+        block = table if op == "sum" else {**table, "aggregates": [aggregate]}
+        board = {"blocks": [block]}
+        key = api.store.save(board, root=tmp_path)
+        assert http.get(f"/blocks/{key}").json()["stored"] == board
+        download = http.get(f"/blocks/{key}/markdown").json()["markdown"]
+        chat = writer.blocks_as_text([block])
+        rows = [line.split(" | ")[-1].strip(" |") for line in download.splitlines()[2:-1]]
+        assert rows == [money(x, column["unit"]) for x in cells], download
+        assert column["label"] in download.splitlines()[0]
+        if case["name"] == "filtered":
+            assert "| east | $0 |" in download
+        footer = download.splitlines()[-1]
+        assert chat.endswith(footer) and "All rows" in footer
+        if expected["status"] != "total" or op == "sum":
+            assert expected["status"].capitalize() in footer
+        if op != "sum":
+            assert {"avg": "Average", "min": "Minimum", "max": "Maximum", "count": "Count"}[op] in footer
+        assert column["label"] in footer
+        if expected["status"] != "total":
+            assert "Total" not in footer
+            assert f"{expected['count']} of {len(cells)}" in footer
+            assert f"{expected['omitted']} omitted" in footer
+            for why, count in reasons.items():
+                assert f"{count} {why}" in footer
+        if op == "count":
+            assert f"Count: {expected['count']} " in footer and column["unit"] not in footer
+        elif expected[op] is None:
+            assert column["unit"] not in footer and ": " not in footer
+        else:
+            assert f": {money(expected[op], column['unit'])} " in footer
+        if case["name"] == "mixed":
+            assert chat == download
+            if op == "sum":
+                assert "Total: $3,000 " in footer and "$1,200" not in footer
+
 
 def test_markdown_answers_the_boards_own_text_whole(client, tmp_path):
     """GET /blocks/<id>/markdown says EXACTLY what the chat serializer says about this board, uncapped —

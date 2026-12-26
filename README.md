@@ -306,6 +306,10 @@ Say *"refresh it every morning at 8"*.
 
 Every board can open **full screen** and **export** its charts (PNG), tables (CSV) or the whole board (Markdown).
 
+[Structured table totals](tests/table-contract.md) cover all rows unless you filter the board. A subtotal
+shows how many amounts were readable. Conflicting amounts prevent a total. Downloads ignore the local filter.
+CSV puts units in the header and keeps computed totals out of the data rows.
+
 ### ⓘ Details behind (almost) anything
 
 A board stays a clean summary; the detail waits behind a small **ⓘ**. It is one container that works the same way

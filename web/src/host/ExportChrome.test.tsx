@@ -188,10 +188,10 @@ describe("the corner tap writes bytes the page already has", () => {
     const t = await drawnTag([struct]);
     t.buttons()[0].click();
     await waitFor(() => expect(files.length).toBe(1));
-    // headers are the column labels; a number travels RAW (42000, not the formatted word) — a spreadsheet is
+    // headers carry the column labels and units; a number travels RAW (42000, not the formatted word) — a spreadsheet is
     // for computing; the comma in a label and in the source list quotes exactly where bare text cannot hold it.
     expect(await files[0].blob.text()).toBe(
-      csvOf(["Hotel", "Price", "Sources"], [["Kanra", "42000", "booking, hotel.site"], ["Hoshiya, JR", "18000", ""]]));
+      csvOf(["Hotel", "Price (¥)", "Sources"], [["Kanra", "42000", "booking, hotel.site"], ["Hoshiya, JR", "18000", ""]]));
   });
   it("formula-looking words AND signed numbers in the stored rows travel neutralized", async () => {
     const files = watchDownloads();
