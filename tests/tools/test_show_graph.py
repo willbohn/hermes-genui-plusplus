@@ -1,0 +1,58 @@
+"""Graph requests go through the registered tool, not a separate report writer."""
+
+import importlib
+import json
+from pathlib import Path
+
+import pytest
+from conftest import ROOT, load_plugin_package
+from test_show_blocks import stored_id
+
+load_plugin_package()
+tools = importlib.import_module("hermes_genui.tools")
+show = next(tool.handler for tool in tools.TOOLS if tool.name == "show_blocks")
+reports = importlib.import_module("hermes_genui.core.dependency_report")
+fallback = importlib.import_module("hermes_genui.hooks.text_fallback")
+cases = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())
+request_block = {"type": "graph", "graph": cases["impact"]}
+
+
+def test_show_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "blocks"
+    monkeypatch.setattr(reports.store, "default_root", lambda: root)
+    monkeypatch.setattr(reports.store, "profile_stores", lambda: [])
+    result = show({"blocks": [request_block]}, session_id="impact")
+    addr = stored_id(result)
+    assert tools.show_blocks.drawn.take("impact") == [addr]
+    assert reports.read(root, addr, revision=1).source.graph == cases["impact"]
+    assert fallback.replace_tags(result.splitlines()[-1]) == "\n\n".join(cases["impactText"])
+
+
+def test_graph_address_does_not_shadow_a_peer_board(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, peer = tmp_path / "blocks", tmp_path / "other/blocks"
+    peer.mkdir(parents=True)
+    (peer / "deadbeef.json").write_text("[]")
+    monkeypatch.setattr(reports.store, "default_root", lambda: root)
+    monkeypatch.setattr(reports.store, "profile_stores", lambda: [peer])
+    choices = iter(["deadbeef", "1234abcd"])
+    monkeypatch.setattr(reports.secrets, "token_hex", lambda n: next(choices) if n == 4 else "f" * (2 * n))
+    assert stored_id(show({"blocks": [request_block]})) == "1234abcd"
+
+
+def test_graph_without_drawing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(reports.store, "default_root", lambda: tmp_path / "blocks")
+    monkeypatch.setattr(tools.show_blocks.surface, "can_draw", lambda **kwargs: False)
+    assert show({"blocks": [request_block]}) == "\n\n".join(cases["impactText"])
+    assert not list(tmp_path.iterdir())
+
+
+def test_refused_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(reports.store, "default_root", lambda: tmp_path / "blocks")
+    for params in [
+        {"blocks": [request_block], "target": "12345678"},
+        {"blocks": [request_block, request_block]},
+        {"blocks": [{**request_block, "extra": 1}]},
+        *({"blocks": [{"type": "graph", "graph": cases[key]}]} for key in ("series", "malformed", "unknown")),
+    ]:
+        assert show(params).startswith("Not drawn")
+    assert not list(tmp_path.iterdir())

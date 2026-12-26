@@ -1,4 +1,22 @@
 {
+  "impact": {
+    "schema": 2, "kind": "dependency", "failed": "b",
+    "finding": "Build failed. Hold release and repair the test loop before retrying.",
+    "caveat": "Dependencies only. No run times reported.", "source": "Synthetic job log",
+    "nodes": [
+      {"id": "b", "label": "Build"}, {"id": "t1", "label": "Test"}, {"id": "t2", "label": "Test"},
+      {"id": "ship", "label": "Release"}, {"id": "audit", "label": "Review"}, {"id": "docs", "label": "Docs"}
+    ],
+    "edges": [["t1", "ship"], ["t2", "ship"], ["b", "t1"], ["b", "t2"], ["t2", "audit"], ["audit", "t2"]]
+  },
+  "impactText": [
+    "Finding: Build failed. Hold release and repair the test loop before retrying.",
+    "Caveat: Dependencies only. No run times reported.", "Source: Synthetic job log",
+    "Job b (failed): Build", "Job t1 (downstream): Test", "Job t2 (downstream, cycle): Test",
+    "Job ship (downstream): Release", "Job audit (downstream, cycle): Review", "Job docs (no path from b): Docs",
+    "t1 must finish before ship", "t2 must finish before ship", "b must finish before t1",
+    "b must finish before t2", "t2 must finish before audit", "audit must finish before t2"
+  ],
   "valid": {
     "schema": 2, "kind": "dependency",
     "finding": "Hold release until Build passes.", "caveat": "Timing unknown.", "source": "Job log",

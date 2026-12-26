@@ -300,10 +300,39 @@ def _gate(blocks: list, **kwargs) -> str | None:
     return advanced.gate_failure(problems) if problems else None
 
 
+def _show_graph(params: dict, block: dict, session_id: str, draw: bool) -> str:
+    """A graph is a create-only board request, never a stored or nestable block."""
+    from typing import cast
+
+    from ..core import dependency_report, graph
+
+    if set(params) != {"blocks"} or set(block) != {"type", "graph"}:
+        return _not_drawn(["Use one graph alone on a new board without other options"])
+    source = block["graph"]
+    if not isinstance(source, dict) or source.get("kind") != "dependency":
+        return _not_drawn(["Unsupported graph kind"])
+    try:
+        if not draw:
+            return "\n\n".join(str(line["text"]) for line in graph.project(source))
+        # publish validates the complete untrusted source before touching either file.
+        address = dependency_report.publish(store.default_root(), cast(graph.Graph, source),
+                                            peers=tuple(store.profile_stores()))
+    except ValueError as exc:
+        return _not_drawn([f"graph: {exc}"])
+    except OSError:
+        return "Not drawn. Could not save the graph locally."
+    drawn.note(session_id, address)
+    return paste_instruction(address)
+
+
 def show_blocks(params: dict, **kwargs) -> str:
-    if not surface.can_draw(session_id=str(kwargs.get("session_id") or "")):
-        return surface.CANT_DRAW
+    session_id = str(kwargs.get("session_id") or "")
+    draw = surface.can_draw(session_id=session_id)
     blocks = _as_list(params.get("blocks"))
+    if blocks and len(blocks) == 1 and isinstance(blocks[0], dict) and blocks[0].get("type") == "graph":
+        return _show_graph(params, blocks[0], session_id, draw)
+    if not draw:
+        return surface.CANT_DRAW
     if blocks is None:
         return _not_drawn(["blocks: not valid JSON"])
     if not blocks:

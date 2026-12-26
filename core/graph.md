@@ -4,6 +4,39 @@ A job named Test can appear twice. In the [shared example](../tests/fixtures/gra
 back to Build. The board says `Job t1: Test`, `Job t2: Test` and `t2 must finish before b`. Even a reader
 that knows nothing about graphs can tell which job closes the cycle.
 
+## Decide what to retry
+
+Build `b` failed. Hold the release. Both tests require the build, and the release needs both tests.
+Only `t2` and `audit` depend on each other. Retrying the build alone won't resolve that cycle.
+There's no path from `b` to `docs`, so this failure alone doesn't justify stopping the docs job.
+
+Pass this request to `show_blocks` using its existing array of open objects:
+
+```json
+{
+  "blocks": [{"type": "graph", "graph": {
+    "schema": 2, "kind": "dependency", "failed": "b",
+    "finding": "Build failed. Hold release and repair the test loop before retrying.",
+    "caveat": "Dependencies only. No run times reported.", "source": "Synthetic job log",
+    "nodes": [
+      {"id": "b", "label": "Build"}, {"id": "t1", "label": "Test"}, {"id": "t2", "label": "Test"},
+      {"id": "ship", "label": "Release"}, {"id": "audit", "label": "Review"}, {"id": "docs", "label": "Docs"}
+    ],
+    "edges": [["t1", "ship"], ["t2", "ship"], ["b", "t1"], ["b", "t2"], ["t2", "audit"], ["audit", "t2"]]
+  }}]
+}
+```
+
+Use one graph on a fresh board without other options. This is a request to publish the whole board,
+not a block to nest or mix with other types. Text-only calls return the equivalent directly without saving.
+The request isn't advertised in the model menu. The tool currently draws only `dependency`.
+
+Both renderers show one row per prerequisite or leaf. Follow each arrow to a dependent, then find its
+row by ID. Multiple arrows to `ship` mean multiple requirements, not multiple releases. **Full graph data**
+opens the generated text and exact source JSON, even if drawing fails. The disclosure doesn't persist.
+
+## Publish from Python
+
 The internal Python producer calls `publish(root, graph)` in [dependency_report.py](dependency_report.py).
 Pass the owning profile's `blocks` directory and a decoded graph, not a path supplied by a model. To try it
 from the repository root with the plugin imported as `hermes_genui`:
@@ -34,6 +67,9 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
   identity from position. Each ordered pair `[a, b]` means prerequisite `a` must finish before dependent `b`.
   Both IDs must exist. The pair identifies the edge. Repeated pairs are errors. Shared endpoints, isolated
   nodes, self-loops and cycles survive in input order. No dates or durations follow from a dependency.
+  Optional `failed` names one known job by ID. Its downstream jobs are those reachable by following one
+  or more arrows. Downstream does not mean a job ran or failed. A cycle label requires a path back to the
+  same ID. Without `failed`, the original text stays unchanged and the drawing doesn't infer a failure.
 - **series** requires one `unit` and nonempty `points`. A point has `at` (a real UTC instant in
   `YYYY-MM-DDTHH:MM:SSZ`, strictly increasing, no ties) and `value`. The instant identifies the sample.
   Hours range from `00` to `23`. Write midnight as `00:00:00Z` on the new date, never `24:00:00Z` on the old one.
@@ -58,7 +94,8 @@ kinds use the existing `plugin-data/hermes-genui` namespace and create-only writ
 
 ```mermaid
 flowchart LR
-  P[Python producer] --> V[Validate and generate text]
+  T[show_blocks graph request] --> V[Validate and generate text]
+  P[Python producer] --> V
   V -->|first| S[plusplus/id/1.json]
   V -->|last| B[blocks/id.json]
   B --> L[Legacy readers and Markdown]
@@ -66,6 +103,8 @@ flowchart LR
   S --> R
   R --> N[Native response]
   R --> W[Standalone page data]
+  N --> D[Shared graph and full data]
+  W --> D
 ```
 
 Graph schema, source revision (1) and mutable board version are independent. Each file is at most 256 KiB.
@@ -79,8 +118,13 @@ unversioned current request gets this field, after a strict read in the board's 
 the generated, marked board. Never trust an inline `pp_graph` in `stored`. Neither legacy JSON downloads nor
 Markdown acquire a second source. Any schema 2 board update detaches the original. On missing, malformed,
 unknown or detached source, both routes omit the graph and keep the readable board. `read` returns a warning
-and no attached source. Never reconstruct a graph from those lines. The shipped renderers display text here;
-this does not register a drawing or change what `show_blocks` accepts.
+and no attached source. Never reconstruct a graph from those lines. Unsupported kinds such as `series` stay text-only.
+
+For another drawing, extend `Graph` and `project` in [graph.py](graph.py). Allow the kind in
+[`_show_graph`](../tools/show_blocks.py) and register its reader and drawing in
+[read.ts](../web/src/graphs/read.ts) and [Diagram](../web/src/graphs/GraphBoard.tsx).
+Keep the three header lines first. Reuse the existing routes and disclosure. Test the same source through
+both bundles, including the text and arrow checks in [the browser test](../tests/test_standalone_graph.py).
 
 ## Copy a graph, not its interaction history
 

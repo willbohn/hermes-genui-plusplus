@@ -15,7 +15,6 @@
 import { useContext, useEffect, useState } from "react";
 import { BlockActions } from "../host/actions";
 import { markLiving } from "../blocks/checklist/savedState";
-import type { Block } from "../registry";
 import * as boards from "./boardRoster";
 import { Blocks } from "./Blocks";
 import { readBlocksNoted, type BoardLink } from "./readBlocks";
@@ -82,7 +81,7 @@ function LinkChip({ link }: { link: BoardLink }) {
 function LinkedBoard({ link }: { link: BoardLink }) {
   const actions = useContext(BlockActions);
   const rest = actions.rest;
-  const [board, setBoard] = useState<Block[] | null | "loading">("loading");
+  const [board, setBoard] = useState<ReturnType<typeof readBlocksNoted> | null | "loading">("loading");
   useEffect(() => {
     if (!rest) {
       setBoard(null);
@@ -95,7 +94,7 @@ function LinkedBoard({ link }: { link: BoardLink }) {
         // a linked board that has taken updates files its answers by identity; say so before its blocks
         // mount, and they read and save the door the same way the live view does.
         if ((noted.version ?? 0) >= 2) markLiving(link.id);
-        if (live) setBoard(noted.blocks.length ? noted.blocks : null);
+        if (live) setBoard(noted.blocks.length ? noted : null);
       })
       .catch(() => {
         if (live) setBoard(null);
@@ -118,7 +117,7 @@ function LinkedBoard({ link }: { link: BoardLink }) {
         <code>#{link.id}</code>
       </div>
       <BlockActions.Provider value={{ ...actions, blockId: link.id }}>
-        <Blocks blocks={board} />
+        <Blocks blocks={board.blocks} graph={board.graph} />
       </BlockActions.Provider>
     </div>
   );

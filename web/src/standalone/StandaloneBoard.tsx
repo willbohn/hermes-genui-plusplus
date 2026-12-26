@@ -296,6 +296,7 @@ function StandaloneBoardInstance({
                 <TableSubmissions.Provider value={tableSubmissions}>
                   <Blocks
                     blocks={noted.blocks}
+                    graph={noted.graph}
                     boardAlign={noted.align}
                     boardTextAlign={noted.textAlign}
                     boardFollowUps={noted.followUps}

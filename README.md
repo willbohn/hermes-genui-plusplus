@@ -498,7 +498,9 @@ not a claim that Conduit or other dashboard apps already support it.
   The same store keeps [schema 2 graphs](core/graph.md) and their generated text. The current native board
   response and standalone page include the verified graph (finding, caveat, source and job dependencies or
   timed readings with units). A graph-only migration creates a new board and keeps the old report.
-  Ordinary chat tools do not create these report sources. The storage API makes no network calls.
+  A [dependency request in `show_blocks`](core/graph.md#decide-what-to-retry) saves the graph, including
+  the optional failed job ID, on a new board. **Full graph data** reveals its text and source JSON.
+  Text-only calls save nothing. This adds no network calls or prompt text.
 - **Photo URLs** (`photo-urls.txt`): the URLs `find_photos` returned, plus https image URLs returned by Hermes's own
   `image_generate`. Local file paths are never recorded. These are the only images a block may draw.
 - **The advanced rendering gate** (`render-capability.json`): for each model that drew a widget or ran
