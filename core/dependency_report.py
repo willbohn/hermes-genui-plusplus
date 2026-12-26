@@ -84,9 +84,19 @@ def _create(path: Path, raw: bytes) -> None:
         os.close(directory)
 
 
-def publish(root: Path, graph: Dependency, blocks: list[Block]) -> str:
-    """Publish a new source revision 1 in an explicit owning block store. No updates or profile search."""
+def publish(root: Path, graph: Dependency, blocks: list[Block], *, reviewed_note: str | None = None) -> str:
+    """Publish the original or a subsequent note edit. Only share the address after publication.
+
+    Supply both versions when the author revised the note before sharing. The original renderers
+    then save checklist clicks by identity from the start, even if the draft later expires.
+    """
     _validate(graph, blocks)
+    if reviewed_note is not None:
+        if not isinstance(reviewed_note, str) or reviewed_note.strip() in (
+            str(blocks[0]["text"]).strip(), str(blocks[2]["text"]).strip(),
+        ):
+            raise ValueError("Expected a distinct revised note")
+        _validate(graph, [*blocks[:2], {"type": "text", "text": reviewed_note}, blocks[3]])
     if root.is_symlink() or (root.parent / "plusplus").is_symlink():
         raise ValueError("Expected a local report store")
     board_id = store._unused_id([root])
@@ -103,6 +113,18 @@ def publish(root: Path, graph: Dependency, blocks: list[Block]) -> str:
     root.mkdir(parents=True, exist_ok=True)
     folder.mkdir(mode=0o700, parents=True)  # Reserve even an interrupted publication's address.
     _create(folder / "1.json", source)
+    if reviewed_note is not None:
+        # Run the real version transition privately. A failed update must never expose an
+        # interactive v1, and the final links must not replace another writer's board or history.
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            staging = Path(tmp)
+            draft = staging / f"{board_id}.json"
+            _create(draft, board)
+            edited = json.loads(board)
+            edited["blocks"][2]["text"] = reviewed_note
+            store.update(board_id, edited, staging)
+            board = draft.read_bytes()
+            _create(store.history_path(board_id, root), store.history_path(board_id, staging).read_bytes())
     _create(root / f"{board_id}.json", board)
     return board_id
 

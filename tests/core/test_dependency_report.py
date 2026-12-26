@@ -22,6 +22,48 @@ BLOCKS = [
 ]
 
 
+def test_review_before_first_click(tmp_path: Path) -> None:
+    root = tmp_path / store.STORE_DIR
+    addr = reports.publish(root, GRAPH, BLOCKS, reviewed_note="Hold retry pending log review")
+    result = reports.read(root, addr, revision=1)
+    assert result.source.blocks == BLOCKS and result.source.graph == GRAPH
+    assert result.board["version"] == 2 and result.board["updated_at"]
+    assert result.board["blocks"][2]["text"] == "Hold retry pending log review"
+    assert not (root / f"{addr}.state.json").exists()
+    first, = store.load_versions(addr, root)
+    assert first["version"] == 1 and first["saved_at"] is None
+    assert first["board"] == {"blocks": [result.board["blocks"][0], *BLOCKS[1:]]}
+
+
+@pytest.mark.parametrize("note", ["Initial note", "  Initial note ", " ", BLOCKS[0]["text"]])
+def test_reject_empty_or_repeated_review(tmp_path: Path, note: str) -> None:
+    root = tmp_path / store.STORE_DIR
+    with pytest.raises(ValueError):
+        reports.publish(root, GRAPH, BLOCKS, reviewed_note=note)
+    assert not root.exists()
+
+
+def test_interrupted_review_never_exposes_v1(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / store.STORE_DIR
+    addr = "abcd1234"
+    live = root / f"{addr}.json"
+    link = Path.hardlink_to
+
+    def interrupt(path: Path, target: str) -> None:
+        if path == live:
+            assert store.load_versions(addr, root)[0]["board"]["blocks"][1:] == BLOCKS[1:]
+            assert json.loads(Path(target).read_bytes())["version"] == 2
+            raise OSError("Interrupted before sharing")
+        link(path, target)
+
+    monkeypatch.setattr(store, "_unused_id", lambda roots: addr)
+    monkeypatch.setattr(Path, "hardlink_to", interrupt)
+    with pytest.raises(OSError, match="Interrupted before sharing"):
+        reports.publish(root, GRAPH, BLOCKS, reviewed_note="Hold retry")
+    assert not live.exists() and reports.read(root, addr, revision=1).source is None
+    assert reports.original(root, addr, revision=1).blocks == BLOCKS
+
+
 def test_separate_source_after_eviction(tmp_path: Path) -> None:
     root = tmp_path / store.STORE_DIR
     addr = reports.publish(root, GRAPH, BLOCKS)
@@ -62,7 +104,7 @@ def test_do_not_reuse_address_with_orphaned_data(tmp_path: Path, monkeypatch: py
 
 
 @pytest.mark.parametrize("change", [
-    "missing", "changed", "duplicate", "removed", "table", "revision", "extra", "blank",
+    "missing", "changed", "duplicate", "removed", "table", "revision", "extra", "blank", "reorder", "twins",
 ])
 def test_uncertain_binding_keeps_both_copies(tmp_path: Path, change: str) -> None:
     root = tmp_path / store.STORE_DIR
@@ -79,6 +121,10 @@ def test_uncertain_binding_keeps_both_copies(tmp_path: Path, change: str) -> Non
         blocks.pop(0)
     elif change == "table":
         blocks[-1]["rows"][0][1] = "Corrected after rollback"
+    elif change == "reorder":
+        blocks[1]["items"].reverse()
+    elif change == "twins":
+        blocks.insert(1, blocks[1])
     elif change == "revision":
         blocks[0]["pp_source"] = "2:" + blocks[0]["pp_source"][2:]
     elif change == "extra":
