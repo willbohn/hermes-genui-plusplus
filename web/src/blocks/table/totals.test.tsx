@@ -90,6 +90,23 @@ it.each([
   expect((await tableCsvBlob(table).text()).trim()).toBe(`Amount paid ($)\r\n${csv}\r\n1800`);
 });
 
+it.each([
+  { cells: [], gap: "unreadable" },
+  { cells: null, gap: "unreadable" },
+  { cells: {}, gap: "missing" },
+])("keeps the flat shop name with cells=$cells", async ({ cells, gap }) => {
+  pinLocale("en-US");
+  const filtered = corpus.find(c => c.name === "filtered")!.block;
+  const [table] = readBlocks([{ ...filtered, rows: [{ cells, shop: "East" }, { shop: "West", spend: 1800 }] }]);
+  if (table?.type !== "table" || !("structured" in table)) throw Error("lost table");
+  const view = render(<StructuredTable {...table} />);
+  expect([...view.container.querySelectorAll("tbody td")].map(td => td.textContent))
+    .toEqual(["East", gap, "West", "$1,800"]);
+  expect(view.container.querySelector("tfoot")?.textContent)
+    .toContain(`Subtotal: $1,800 (All rows; 1 of 2, 1 omitted (1 ${gap}))`);
+  expect((await tableCsvBlob(table).text()).trim()).toBe(`Shop,Spend ($)\r\nEast,${gap}\r\nWest,1800`);
+});
+
 it("keeps shop names when a count has no readable amounts", async () => {
   const [table] = readBlocks([{ type: "table", columns: [{ id: "shop", label: "Shop", kind: "text" }],
     rows: [{ cells: { shop: { text: "East" } } }, { shop: "West" }], aggregates: [{ column: "shop", op: "count" }] }]);

@@ -420,6 +420,22 @@ def test_table_sources_once_per_input(client: tuple[TestClient, ModuleType], tmp
     assert "| $1,200 | POS |\n| $1,800 | POS, Bank |" in markdown
 
 
+@pytest.mark.parametrize(("cells", "gap"), [([], "unreadable"), (None, "unreadable"), ({}, "missing")])
+def test_flat_name_survives_bad_cells(client: tuple[TestClient, ModuleType], tmp_path: Path,
+                                      cells: object, gap: str) -> None:
+    load_plugin_package()
+    writer = importlib.import_module("hermes_genui.hooks.text_fallback")
+    http, api = client
+    filtered = next(case["block"] for case in TABLES if case["name"] == "filtered")
+    block = {**filtered, "rows": [{"cells": cells, "shop": "East"}, {"shop": "West", "spend": 1800}]}
+    board_id = api.store.save({"blocks": [block]}, root=tmp_path)
+    download = http.get(f"/blocks/{board_id}/markdown").json()["markdown"]
+    chat = writer.blocks_as_text([block])
+    assert chat == download
+    assert f"| East | {gap} |\n| West | $1,800 |" in chat
+    assert f"Subtotal: $1,800 (All rows; 1 of 2, 1 omitted (1 {gap}))" in chat
+
+
 def test_count_keeps_shop_names(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
     http, api = client
     block = {"type": "table", "columns": [{"id": "shop", "label": "Shop", "kind": "text"}],
