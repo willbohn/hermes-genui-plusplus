@@ -10,15 +10,17 @@ the result into one message.
 """
 
 import re
+from collections import Counter
 
 from ..blocks import PAGE_TYPES, TYPES
 from ..blocks.calculator import arithmetic
-from ..blocks.common import safe_text
+from ..blocks.common import first_of, safe_text
 from ..blocks.info_text import export_details, info_line
 from ..blocks.layout import CONTAINERS, LAYOUT_TYPES
 from ..blocks.steps import text_steps
 from ..blocks.table import check_table
 from ..core.check import MAX_NESTING, child_lists
+from ..core.info import info_items
 from ..core import drawn, store, surface
 
 __all__ = ["CONTAINERS", "RENDERERS", "arithmetic", "blocks_as_text", "replace_tags", "text_only"]
@@ -64,9 +66,42 @@ def _render(block: object, depth: int, labels: dict, full: bool) -> list[str]:
     return [text] if text else []
 
 
+def _download(block: dict, depth: int, labels: dict) -> list[str]:
+    """Keep details inline where possible. A parent summary can skip items, e.g. list item 13."""
+    inline: Counter[int] = Counter()
+
+    def details(children: list) -> str:
+        inline[id(children)] += 1
+        return "\n\n".join(_pieces(children, depth + 1, labels, True))
+
+    token = export_details.set(details)
+    try:
+        pieces = _render(block, depth, labels, True)
+    finally:
+        export_details.reset(token)
+    if depth > MAX_NESTING:
+        return pieces
+    for path, item in info_items(block):
+        children = item.get("info")
+        if not isinstance(children, list):
+            continue
+        # Count placements, not equal text: two items can share the same list of evidence.
+        if inline[id(children)]:
+            inline[id(children)] -= 1
+            continue
+        extra = _pieces(children, depth + 1, labels, True)
+        if extra:
+            label = first_of(item, "title", "name", "label", "text", "caption", "info_title")
+            pieces.extend([f"{label or safe_text(path)}:", *extra])
+    return pieces
+
+
 def _render_safely(block: object, depth: int, labels: dict, full: bool) -> list[str]:
     try:
-        pieces = _render(block, depth, labels, full)
+        if full and isinstance(block, dict):
+            pieces = _download(block, depth, labels)
+        else:
+            pieces = _render(block, depth, labels, full)
     except Exception:  # a malformed block must not prevent the rest of the reply
         pieces = ["**Incomplete Markdown: a block could not be read. Check the saved JSON.**"] if full else []
     if full and isinstance(block, dict):
@@ -78,14 +113,7 @@ def _render_safely(block: object, depth: int, labels: dict, full: bool) -> list[
 
 
 def _pieces(blocks: list, depth: int, labels: dict, full: bool) -> list[str]:
-    def details(children: list) -> str:
-        return "\n\n".join(_pieces(children, depth + 1, labels, True))
-
-    token = export_details.set(details if full else None)
-    try:
-        return [piece for block in blocks for piece in _render_safely(block, depth, labels, full)]
-    finally:
-        export_details.reset(token)
+    return [piece for block in blocks for piece in _render_safely(block, depth, labels, full)]
 
 
 def _flow_labels(blocks: list, depth: int = 0) -> dict[str, dict[str, str]]:

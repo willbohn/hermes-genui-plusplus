@@ -64,6 +64,11 @@ so `pH` and `PH` stay separate. A case-insensitive match needs one key and one h
 Markdown warns and CSV refuses the table. Text cells keep spaces, with escaped Markdown punctuation and
 numeric references for CR, LF and tab. Control and bidi marks are still removed.
 
+For a text cell, use the first nonblank string in `text`, `label`, `value`, then `number`. Keep its spaces.
+For example, `{"text":" ","value":"  pending  "}` must not turn into an empty cell. Source labels follow
+the same rule for `label`, `name`, then `title`. Check the saved details even when the parent summary ends
+early. A table on list item 13 must appear once in Markdown without opening that item.
+
 A distinct numeric cell `text` or `label` appears beside the amount or gap in Markdown and in an extra
 `<label> note` column after the data columns in CSV. Even `{"text":"100"}` without `value` or `number`
 keeps the note. For a gap without either annotation, the note uses the saved string itself or the first

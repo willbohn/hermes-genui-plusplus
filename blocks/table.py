@@ -168,6 +168,15 @@ def _display(value: Amount, column: dict, full: bool) -> str:
     return f"{sign}{digits}" + (unit if unit in ("", "%") else f" {unit}")
 
 
+def _cell_field(cell: dict, *keys: str) -> object:
+    """Match the board's first nonblank string without trimming it. Keep 0 and False as fallbacks."""
+    values = [cell.get(k) for k in keys]
+    for value in values:
+        if has_text(value):
+            return value
+    return next((v for v in values if isinstance(v, int | float)), None)
+
+
 def _text_cell(row: dict, column: dict, candidates: list[object], full: bool) -> str:
     cell = next((v for v in candidates if v is not None), None)
     if column.get("kind") == "sources":
@@ -179,11 +188,11 @@ def _text_cell(row: dict, column: dict, candidates: list[object], full: bool) ->
             if isinstance(value, list) and value is metadata:
                 continue  # A column named sources can match the row's own list.
             sources.extend(value if isinstance(value, list) else [value])
-        labels = (_cell(s.get("label") or s.get("name") or s.get("title") if isinstance(s, dict) else s, full)
+        labels = (_cell(_cell_field(s, "label", "name", "title") if isinstance(s, dict) else s, full)
                   for s in sources)
         return ", ".join(label for label in labels if label)
     if isinstance(cell, dict):
-        cell = next((cell[k] for k in ("text", "label", "value", "number") if cell.get(k) is not None), None)
+        cell = _cell_field(cell, "text", "label", "value", "number")
     return _cell(cell, full)
 
 
