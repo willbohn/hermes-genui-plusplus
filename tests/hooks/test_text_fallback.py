@@ -928,6 +928,33 @@ def test_export_allows_the_saved_depth_but_warns_beyond_it() -> None:
     assert "Incomplete Markdown" in tf.blocks_as_text([beyond], limit=None)
 
 
+def test_download_uses_the_first_nonblank_cell_string_before_scalar_fallbacks() -> None:
+    block = {"type": "table", "columns": [{"id": "n", "label": "Note"}, {"id": "s", "kind": "sources"}],
+             "rows": [{"n": {"text": "", "value": "  exact  "}, "s": [{"label": " ", "name": "  source  "}]},
+                      {"n": {"text": "\t", "label": "label", "value": "later"}},
+                      {"n": {"value": 0, "number": "annotation"}},
+                      {"n": {"text": " ", "value": 0}}, {"n": {"value": False}}]}
+    assert tf.blocks_as_text([block], limit=None).splitlines()[2:] == [
+        "|   exact   |   source   |", "| label |  |", "| annotation |  |", "| 0 |  |", "| No |  |"]
+
+
+def test_details_outside_parent_summaries_are_still_exported() -> None:
+    table = {"type": "table", "truncated": True, "columns": ["ID"], "rows": [[i] for i in range(1, 31)]}
+    first = [{"title": str(i)} for i in range(1, 13)]
+    last = {"title": "Last stop", "info": [table]}
+    groups = [{"items": first + [last]}] + [{"items": first}] * 13 + [{"items": [last]}]
+    photos = [{"url": "https://example.org/photo"} for _ in range(13)]
+    photos[-1].update({"caption": "Last photo", "info": [table]})
+    for block, count in [({"type": "list", "items": first + [last]}, 1),
+                         ({"type": "timeline", "groups": groups}, 2), ({"type": "images", "images": photos}, 1)]:
+        assert not importlib.import_module("hermes_genui.core.check").check_blocks([block])
+        chat = tf.blocks_as_text([block])
+        assert "Last" not in chat and "| 30 |" not in chat
+        report = tf.blocks_as_text([block], limit=None)
+        assert report.count("| 30 |") == report.count("Incomplete content") == count
+        assert "Last" in report and tf.blocks_as_text([block]) == chat
+
+
 def test_download_renders_detail_tables_once_with_warnings() -> None:
     data = {"type": "table", "truncated": True, "columns": ["ID", "Note"],
             "rows": [[i, "saved fragment"] for i in range(1, 31)]}

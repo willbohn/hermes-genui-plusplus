@@ -1451,6 +1451,47 @@ class TestBoardFiles:
             if case == "numeric-notes":
                 assert "Withheld" in report and "2 unreadable" in report
 
+    @pytest.mark.parametrize("case", ["blank-aliases", "late-details"])
+    def test_saved_notes_beyond_the_parent_preview(self, case: str) -> None:
+        note = "  " + "x" * 510 + " FINAL QUALIFICATION  "
+        records = [[f"record-{i:02}", note if i == 30 else "OK"] for i in range(1, 31)]
+        if case == "late-details":
+            details = {"type": "table", "columns": ["ID", "Note"], "rows": records}
+            items = [{"title": str(i)} for i in range(1, 13)] + [{"title": "last", "info": [details]}]
+            board = {"blocks": [{"type": "list", "items": items}]}
+        else:
+            rows = [{"id": key, "note": {"text": value}} for key, value in records]
+            rows[-2]["note"] = {"text": " \t", "label": " ", "number": "OK"}
+            rows[-1]["note"] = {"text": "", "value": note}
+            board = {"blocks": [{"type": "table", "filterable": True, "rows": rows,
+                                 "columns": [{"id": "id", "label": "ID"}, {"id": "note", "label": "Note"}]}]}
+        assert tf is not None
+        assert not importlib.import_module("hermes_genui.core.check").check_blocks(board["blocks"])
+        data = {**board, "__md__": {"1": tf.blocks_as_text(board["blocks"], limit=None)}}
+        with chrome_export_page(data, bundle(), door_off=False, chart_required=False,
+                                minimum_exports=0) as (cdp, downloads):
+            if case == "late-details":
+                assert not cdp.js("!!document.querySelector('table')")
+            else:
+                wait_js(cdp, "document.querySelector('.hb-table-scope')?.textContent === 'Show all 30 rows'")
+                cdp.js("document.querySelector('input[type=search]').focus(), true")
+                cdp.call("Input.insertText", text="record-01")
+                wait_js(cdp, "document.querySelectorAll('tbody tr').length === 1")
+                click_corner(cdp, 0)
+                raw = wait_file_diag(cdp, downloads, "table.csv").decode("utf-8-sig")
+                assert list(csv.reader(io.StringIO(raw))) == [["ID", "Note"], *records]
+            self.open_menu(cdp)
+            assert cdp.js("document.querySelector('.hb-export-scope').textContent") == (
+                "Board v1 · All saved rows. Filters do not apply.")
+            real_click(cdp, MENU_ITEM_2)
+            assert json.loads(wait_file_diag(cdp, downloads, "board-7f3a09bc.json")) == board
+            self.open_menu(cdp)
+            real_click(cdp, MENU_ITEM_1)
+            report = wait_file_diag(cdp, downloads, "board-7f3a09bc.md").decode()
+            assert [line for line in report.splitlines() if line.startswith("| record-")] == [
+                f"| {key} | {value} |" for key, value in records]
+            assert report.count(note) == 1
+
     @pytest.mark.parametrize("field", ["scalar", "value", "number"])
     def test_filtered_gap_keeps_its_qualification(self, field: str) -> None:
         note = "x" * 510 + " FINAL QUALIFICATION"
