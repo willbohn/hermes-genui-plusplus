@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter
+from contextvars import ContextVar
 from decimal import Decimal
 from typing import Literal
 
@@ -13,6 +14,18 @@ COLUMN_KINDS = {"text", "number", "currency", "percent", "date", "badge", "link"
 AGGREGATE_OPS = {"sum": "Total", "avg": "Average", "min": "Minimum", "max": "Maximum", "count": "Count"}
 NUMERIC = ("currency", "number", "percent", "bar")
 Amount = Decimal | Literal["missing", "null", "unreadable", "conflict"]
+
+# Portable Markdown fences the board's prose. Keep only writer-built table rows outside that fence.
+export_tables: ContextVar[list[str] | None] = ContextVar("export_tables", default=None)
+
+
+def _rows(header: list[str], rows: list[list[str]], full: bool) -> list[str]:
+    lines = md_table(header, rows)
+    tables = export_tables.get() if full else None
+    if tables is None:
+        return lines
+    tables.append("\n".join(lines))
+    return [f"See table {len(tables)} below."]
 
 
 def column_id(raw: object) -> str:
@@ -157,7 +170,9 @@ def _display(value: Amount, column: dict, full: bool) -> str:
         return value
     unit = _cell(column.get("unit"), full)
     digits = f"{value.copy_abs():,.12f}".rstrip("0").rstrip(".")
-    if value and digits == "0":
+    if full and Decimal(digits.replace(",", "")) != value.copy_abs():
+        digits = str(value.copy_abs())
+    elif value and digits == "0":
         digits = str(value.copy_abs().normalize())
     sign = "-" if value < 0 else ""
     if unit and unit[0] in "$₹€£¥":
@@ -286,7 +301,7 @@ def text_structured(block: dict, *, full: bool = False) -> str:
     names = [_cell(c.get("label") or c.get("id"), full) for c in columns]
     caption = safe_text(block.get("caption") or block.get("title"), None if full else MAX_STRING)
     shown = cells if full else cells[:MAX_TABLE_ROWS]
-    lines = ([f"**{caption}**"] if caption else []) + md_table(names, shown)
+    lines = ([f"**{caption}**"] if caption else []) + _rows(names, shown, full)
     if not info_is_a_column(block):
         for i, line in enumerate(shown):
             if isinstance(rows[i], dict) and (details := info_words(rows[i])):
@@ -342,7 +357,7 @@ def text_table(block: dict, *, full: bool = False) -> str:
         elif isinstance(row, list):
             cells.append([value(v) for v in row])
     caption = safe_text(block.get("caption") or block.get("title"), None if full else MAX_STRING)
-    lines = ([f"**{caption}**"] if caption else []) + md_table(columns, cells)
+    lines = ([f"**{caption}**"] if caption else []) + _rows(columns, cells, full)
     if full and ambiguous:
         lines.insert(0, "**Incomplete Markdown: ambiguous table keys. Check the saved JSON.**\n")
     if not full and len(rows) > MAX_TABLE_ROWS:

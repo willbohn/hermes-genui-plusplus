@@ -18,6 +18,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   The [disabled-cost test](tests/disabled-cost.md) checks the stand-in photo tool against a build without it.
 - The [dependency appendix](tests/report-output.md) keeps labels literal in text, Markdown, CSV, and a local SVG.
   Its optional Mermaid diagram uses generated node IDs and a readable key.
+- [Portable reports](core/portable.md) keep the finding, caveats, tables and exact data in Markdown
+  beside local diagrams. The command warns when a source or image is unavailable.
 - A [visual export selector](tests/visual-formats.md) keeps verified graph text readable without a renderer.
   It uses SVG for four-job self-loops that shrink Mermaid labels below 13 px at phone width.
   Offline examples compare Mermaid, SVG, lossless WebP and PNG.

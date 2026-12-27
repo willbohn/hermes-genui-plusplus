@@ -31,6 +31,9 @@ with a warning. The fixed Mermaid example does not cover arbitrary conditions or
 Before adopting any new graph, verify real generated output against its data in both clients.
 Never substitute a specimen for a missing renderer.
 
+The [portable report command](../core/portable.md) also draws from verified graph sources when this
+selector has no image. The file sizes below measure the original controls, not those new diagrams.
+
 ## Internal selection and failures
 
 Pass the unmodified result of `read` to [graph_visual.select](../core/graph_visual.py). For example, after

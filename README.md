@@ -456,6 +456,12 @@ flowchart LR
 - **Live parts** of a page (weather, stock prices, system stats) are fetched by the plugin on a timer while a
   window is open: system every 5 s, stocks every minute, weather every 15 minutes.
 
+### Take a report offline
+
+Use the [local report command](core/portable.md) to save a board as `report.md` with its generated images.
+Copy the whole directory. The finding, caveats, tables and exact data stay in the Markdown even if the reader
+blocks images or can't draw Mermaid. This is separate from Desktop's Markdown download.
+
 ### Standalone board pages for compatible hosts
 
 GenUI also ships a self-contained renderer for external clients implementing the board-page contract
@@ -504,6 +510,10 @@ not a claim that Conduit or other dashboard apps already support it.
 | Standalone photos (`?images=1`) | The requesting client loads the HTTPS photos referenced by the board directly, subject to its host's network safeguards. Photo providers may observe the client's IP address, requested URL and request timing. No new model call is made. |
 | Long table cells | **Copy** writes the entire saved cell text, including the part beyond the preview, to your clipboard. It never reads the clipboard. **Send** on an interactive table can now include that additional text for selected rows. |
 | Standalone host actions | The compatible host forwards authorized chat actions to the owning conversation and whole-state saves to the owning board. Existing chat/model privacy rules still apply. |
+
+**Portable reports** read one current board and check its local graph source. The command writes to a new
+directory you choose. Nothing is uploaded. Check the whole report before sharing, including closed sections,
+URLs and the exact data at the end. It doesn't copy saved answers, history or remote images.
 
 **What stays local**, in your profile under `plugin-data/hermes-genui/`:
 - **Boards** are saved as JSON, with checklist ticks next to them.
