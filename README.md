@@ -7,6 +7,9 @@ It draws charts, tables and interactive reports inside Hermes Desktop and the We
 describes the criteria for recommending a switch, not features you can rely on today. The 0.5 features and demos
 below come from upstream. Both projects use `hermes-genui` in Hermes, so don't enable them side by side.
 
+In this fork, try [chart selection](tests/graph-selection.md), [graph examples](core/graph.md) and
+[offline reports](core/portable.md). See [Unreleased](CHANGELOG.md#unreleased) for changes since the fork.
+
 <p align="center">
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-4f7cff"></a>
   <img alt="Hermes 0.22.5 or later" src="https://img.shields.io/badge/hermes-%E2%89%A5%200.22.5-8b5cf6">
@@ -82,7 +85,7 @@ hermes plugins install willbohn/hermes-genui-plusplus --ref "${GENUI_SHA:?Set GE
 hermes plugins list
 ```
 
-Confirm that `hermes-genui` is enabled. Check the source and revision in the plugin’s `.install-metadata.json`
+Confirm that `hermes-genui` is enabled. Check the source and revision in the test profile’s `plugins/.install-metadata.json`
 against your pin. The name and version alone cannot identify the fork. Both projects use the same settings,
 board paths and `show_blocks` calls. A [pinned install](https://hermes-agent.nousresearch.com/docs/user-guide/features/plugins) doesn't
 follow new commits. Test a different pin in a fresh environment rather than forcing a reinstall over upstream.

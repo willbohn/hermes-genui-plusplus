@@ -14,8 +14,8 @@ Start with [existing PRs](https://github.com/willbohn/hermes-genui-plusplus/pull
 recipe or documentation fix can help as much as a feature. For a bug, include the fork commit, Hermes version,
 surface, steps, expected result and actual result. A draft PR with a failing test works well.
 
-The fork has adopted the [roadmap](https://github.com/willbohn/hermes-genui-plusplus/blob/aad88ec1b085bfa84ba4712d513e91b741656ff7/ROADMAP.md)
-as its direction, not a release announcement. It calls for consistent numbers and complete exports, eight accessible
+The [roadmap](https://github.com/willbohn/hermes-genui-plusplus/blob/aad88ec1b085bfa84ba4712d513e91b741656ff7/ROADMAP.md)
+is a proposal, not a release announcement. It calls for consistent numbers and complete exports, eight accessible
 graph types on Desktop and Webapp, offline reports and a reversible switch. Review upstream changes individually.
 Adopt, adapt or decline each one. Disabled optional features must add no background work, requests, model calls or
 prompt overhead.
@@ -41,14 +41,19 @@ reviews. Label automated review as such. Neither AI output nor CI is evidence of
 
 ## Architecture
 
-Hermes GenUI++ has two halves. The Python plugin checks and stores blocks, fetches data for them and turns them into
-text for chat apps that can't draw. The web half (in `web/`) draws them in Hermes Desktop. Each block type lives in one
-place on each side.
+Python checks and stores blocks and produces text for chat apps that can't draw. The web renderer draws them in
+Hermes Desktop and the Webapp. Keep the `hermes-genui` plugin ID, `hermes_genui` toolset and existing board paths
+compatible with upstream. Don't load both plugins together.
+
+For reports, start with [chart selection](tests/graph-selection.md), [graph sources and legacy boards](core/graph.md)
+and [portable copies](core/portable.md). Keep exact data and caveats available without the drawing. A board's
+interaction state records actions such as checklist ticks and submitted answers. The newest accepted save wins.
+Keep filters, tabs, sliders and unsent drafts local to the open board.
 
 ### Layout
 
 ```
-plugin.yaml, __init__.py   the Hermes entry: register(ctx) registers tools.TOOLS, the hooks and the prompt section
+plugin.yaml, __init__.py   register(ctx) selects tools by guide and settings, then registers hooks, prompt and recipes
 core/                 shared by every tool and hook
   catalog.json        every block type: what it is for, its fields and an example (the model reads this)
   catalog_text.py     turns the catalog into what the model reads: the menu (show_blocks), each block's spec
@@ -57,6 +62,8 @@ core/                 shared by every tool and hook
   guide.py            which guide the model gets: the menu (default) or the full one
   check.py            checks a board before it is stored; looks each type up in blocks.TYPES
   store.py            one JSON file per board (also loaded on its own by dashboard/plugin_api.py: no package imports)
+  graph_selection.py  chooses a chart for a measurement table from the question category
+  graph.py            graph sources and compatible boards; portable.py exports offline reports
   surface.py          whether this turn's chat surface can draw blocks
   assistant/          the personal assistant: memory.py (items, checks and settings, under one lock), track.py (states
                       from dates, Needs you, Handled, safe links; pure), demo.py and seed.json (the sample mailbox)
@@ -134,7 +141,8 @@ Say the new tool is `weather_history`, fetching numbers and drawing them like `m
    a dashboard with an `include` block.
 5. **Register.** In `tools/__init__.py`, import the module and add one line to `TOOLS`:
    `ToolSpec("weather_history", weather_history.WEATHER_HISTORY_SCHEMA, weather_history.weather_history),`.
-   Mention the tool in `hooks/prompt_section.py` if the model should reach for it unprompted.
+   Keep `provides_tools` in `plugin.yaml` in the same order as `tools_for("menu")`. Check any opt-in gates in
+   `__init__.py`. Mention the tool in `hooks/prompt_section.py` if the model should reach for it unprompted.
 6. **Tests.** Add `tests/tools/test_weather_history.py`. Never touch the network: pass an `httpx.Client` built on
    `httpx.MockTransport(handler)` and point `store.default_root` at `tmp_path` with monkeypatch. Cover a good answer,
    a provider error, junk JSON and a text-only surface. Update the expected list in `tests/test_register.py`.
