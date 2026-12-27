@@ -29,11 +29,24 @@ Pass this request to `show_blocks` using its existing array of open objects:
 
 Use one graph on a fresh board without other options. This is a request to publish the whole board,
 not a block to nest or mix with other types. Text-only calls return the equivalent directly without saving.
-The request isn't advertised in the model menu. The tool draws `dependency` and `small_multiples`.
+The request isn't advertised in the model menu. The tool draws `dependency`, `sequence` and `small_multiples`.
 
 Both renderers show one row per prerequisite or leaf. Follow each arrow to a dependent, then find its
 row by ID. Multiple arrows to `ship` mean multiple requirements, not multiple releases. **Full graph data**
 opens the generated text and exact source JSON, even if drawing fails. The disclosure doesn't persist.
+
+## Decide whether to retry a lookup
+
+In the [synthetic trace](../tests/fixtures/graphs.json), the client asks API `A` to search. `A` calls API `a`
+twice. The retry gets **Found** before the first attempt returns **Busy**. Stop retrying. The last reply
+from `a` belongs to the first attempt, not the retry. All four final events have the same timestamp.
+The event numbers give their order, not the time between them.
+
+Use the `sequence` object from the fixture as the `graph` value in the `show_blocks` request above.
+Read the rows from top to bottom. Each arrow starts with a dot under the sender and points to the receiver.
+A dashed arrow is a response. The row also names both IDs, the event and any earlier attempt it refers to.
+**Full graph data** includes the same actor key and numbered events that older readers get as plain text.
+The `invalidSequence` example sends a response in the direction of the call. The tool rejects the whole trace.
 
 ## Compare service delays
 
@@ -46,6 +59,8 @@ Pass the `multiples` object as `graph` in the same `show_blocks` request above. 
 readings and its values are `[0, 10, 40, 60]`, the report names API as the largest first-to-last increase.
 That answers which service slowed down most, not whether the release caused it. The `mixedUnits` example
 fails before publication. Convert seconds to milliseconds before comparing.
+
+The optional visual exporter returns the full text with a warning for small multiples, not an image.
 
 ## Publish from Python
 
@@ -70,7 +85,7 @@ with TemporaryDirectory() as home:
 ## Schema 2
 
 [project](graph.py) validates and generates the fallback together. Supply exactly `schema` (integer 2), `kind`,
-`caveat`, `source` and the fields below. Supply `finding` for dependency and series only. Small multiples
+`caveat`, `source` and the fields below. Supply `finding` for dependency, sequence and series only. Small multiples
 compute the finding instead. The finding, qualifications and source are the first three visible text blocks.
 Do not supply a second copy of the fallback. The writer refuses unknown fields, kinds or versions before writing.
 
@@ -82,6 +97,14 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
   Optional `failed` names one known job by ID. Its downstream jobs are those reachable by following one
   or more arrows. Downstream does not mean a job ran or failed. A cycle label requires a path back to the
   same ID. Without `failed`, the original text stays unchanged and the drawing doesn't infer a failure.
+- **sequence** requires `actors` and nonempty `events`. Supply 2 to 8 actors in column order, each with an
+  `id` and `label` as for a job. Each event has its own `id`, `at`, `sender`, `receiver`, `type` and `label`.
+  Event IDs follow the same rules but are unique within the event list. Use two distinct actor IDs for the
+  sender and receiver. Use UTC seconds as for `series` below, but ties are valid. Times cannot go backwards.
+  The array gives the exact trace order, even for ties. Do not sort by ID or group responses by request.
+  A `call` has no `ref`. A `retry` adds `ref`, the ID of an earlier call or retry with the same sender and
+  receiver. A `response` adds `ref` to identify the exact earlier call or retry and reverses its direction.
+  An attempt can have zero or more responses. No timeout or outcome is inferred.
 - **small_multiples** requires a `metric` label, boolean `comparable`, an ordered `schedule` of 2 to 12
   distinct slot names and 2 to 12 `panels`. Each panel has a unique `service`, the same case-sensitive
   `unit` and a `values` array with one number or `null` per slot. Use the [coverage helper's identifiers](coverage.md)
@@ -102,7 +125,7 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
 Each generated line, including its prefix, must fit the legacy 300-character text limit. Use printable text
 with single internal spaces and no leading or trailing whitespace. The validator rejects formatting characters
 (asterisk, underscore, backtick, tilde, square and angle brackets, backslash, ampersand and pipe) rather than
-changing the text. Small multiples group readings into lines. Other graphs use one line per node, edge or reading.
+changing the text. Small multiples group readings into lines. Other graphs use one line per actor, event, node, edge or reading.
 The board limit is 40 blocks. A short chat may
 still end with a preview notice. The board and Markdown keep all lines. Extend the discriminated union and
 projection for a new kind, not the storage layout. Change schema for incompatible meanings or projections.
@@ -163,5 +186,5 @@ a fresh address. If the source is invalid or missing, use a verified backup in i
 
 Run [the isolated checks](../tests/isolated-install.md) with `tests/core/test_graph.py` and
 `tests/test_standalone_graph.py` for migration failure, route parity and both shipped renderer entries.
-The [rollback check](../spikes/rollback/README.md) also reads the dependency and service fixtures in 0.5.0 and 0.4.1.
+The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence and service fixtures in 0.5.0 and 0.4.1.
 These are browser and API controls, not installed-client sign-off.

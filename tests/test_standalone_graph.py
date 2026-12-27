@@ -79,9 +79,10 @@ def test_ambiguous_or_inline_source(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.parametrize("width,size,scheme", [(375, 28, "dark"), (1280, 14, "light")])
-@pytest.mark.parametrize("case", ["impact", "multiples"])
+@pytest.mark.parametrize("case", ["impact", "sequence", "multiples"])
 def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                     width: int, size: int, scheme: str, case: str) -> None:
+                      width: int, size: int, scheme: str, case: str) -> None:
+    expected = cases[case + "Text"]
     root = tmp_path / "blocks"
     api = importlib.import_module("hermes_genui.dashboard.plugin_api")
     for store in (reports.store, api.store):
@@ -96,7 +97,7 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         url = f"/blocks/{addr}"
         native = http.get(url).json()
         page_html = http.get(url + "/page").text
-        assert http.get(url + "/markdown").json()["markdown"] == "\n\n".join(cases[case + "Text"])
+        assert http.get(url + "/markdown").json()["markdown"] == "\n\n".join(expected)
     data = json.loads(page_html.split('id="hb-standalone-data" type="application/json">')[1].split('</script>')[0])
     assert native["pp_graph"] == data["pp_graph"] == cases[case]
     assert native["blocks"] == data["blocks"]
@@ -114,11 +115,13 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=False)
         wait_js(cdp, "!!document.querySelector('.hb-blocks .hb-text')")
         lines = "[...document.querySelectorAll('.hb-blocks .hb-text')].map(el => el.innerText)"
-        assert cdp.js(lines) == cases[case + "Text"][:3]
-        if case == "impact":
-            check_impact(cdp, size)
-        else:
+        assert cdp.js(lines) == expected[:3]
+        if case == "sequence":
+            check_sequence(cdp, size)
+        elif case == "multiples":
             check_multiples(cdp, size)
+        else:
+            check_impact(cdp, size)
         toggle = "document.querySelector('.hb-graph-toggle')"
         for _ in range(3):
             cdp.key("Tab", "Tab", 9)
@@ -127,12 +130,12 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         assert cdp.js(f"{toggle}.matches(':focus-visible') && {toggle}.ariaExpanded === 'false'")
         cdp.key(" ", "Space", 32)
         wait_js(cdp, f"{toggle}.ariaExpanded === 'true'")
-        assert cdp.js(lines) == cases[case + "Text"]
+        assert cdp.js(lines) == expected
         assert json.loads(cdp.js("document.querySelector('.hb-graph-data').textContent")) == cases[case]
         assert cdp.js("document.documentElement.scrollWidth <= innerWidth + 1")
         tree = cdp.call("Accessibility.getFullAXTree")["nodes"]
         names = [node.get("name", {}).get("value") for node in tree if not node["ignored"]]
-        assert "Full graph data" in names and all(line in names for line in cases[case + "Text"])
+        assert "Full graph data" in names and all(line in names for line in expected)
 
     run_responsive_probe(str(CHROME), page, tmp_path, after_probe=verify)
 
@@ -159,6 +162,29 @@ def check_impact(cdp: CDP, size: int) -> None:
         return [source.querySelector('strong').textContent, label.textContent];
       }))""") == [["Build (b)", "Test (t1)"], ["Build (b)", "Test (t2)"], ["Test (t1)", "Release (ship)"],
                   ["Test (t2)", "Release (ship)"], ["Test (t2)", "Review (audit)"], ["Review (audit)", "Test (t2)"]]
+
+
+def check_sequence(cdp: CDP, size: int) -> None:
+    # Measure the actual shaft and arrowhead against actor columns, not data attributes.
+    assert cdp.js("[...document.querySelectorAll('.hb-actors strong')].map(el => el.textContent)") == [
+        "Client (ui)", "API (A)", "API (a)",
+    ]
+    assert cdp.js("getComputedStyle(document.querySelector('.hb-actors strong')).fontSize") == f"{size}px"
+    assert cdp.js("""[...document.querySelectorAll('.hb-sequence li')].map(row => {
+      const centers = [...document.querySelectorAll('.hb-actors strong')].map(el => {
+        const rect = el.getBoundingClientRect(); return rect.left + rect.width/2;
+      });
+      const lane = x => centers.findIndex(c => Math.abs(c-x) < 1);
+      const shaft = row.querySelector('line');
+      const point = n => shaft.getPointAtLength(n).matrixTransform(shaft.getScreenCTM());
+      const from = point(0), to = point(shaft.getTotalLength());
+      const head = row.querySelector('path').getBoundingClientRect();
+      const tip = from.x < to.x ? head.right : head.left;
+      if (!head.width || Math.abs(to.x-tip) > 1 || !(head.top < to.y && head.bottom > to.y)) return 'bad tip';
+      return [lane(from.x), lane(to.x), row.querySelector('span').textContent];
+    })""") == [[a, b, line] for (a, b), line in zip(
+        [(0, 1), (1, 2), (1, 2), (2, 1), (2, 1), (1, 0)], cases["sequenceText"][6:], strict=True,
+    )]
 
 
 def check_multiples(cdp: CDP, size: int) -> None:

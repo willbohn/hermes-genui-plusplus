@@ -1,4 +1,37 @@
 {
+  "sequence": {
+    "schema": 2, "kind": "sequence",
+    "finding": "Stop retrying. The retry succeeded before the first attempt replied.",
+    "caveat": "Times are rounded to seconds. Event order comes from the trace.", "source": "Synthetic lookup trace",
+    "actors": [{"id": "ui", "label": "Client"}, {"id": "A", "label": "API"}, {"id": "a", "label": "API"}],
+    "events": [
+      {"id": "start", "at": "2028-02-29T23:59:59Z", "sender": "ui", "receiver": "A", "type": "call", "label": "Search"},
+      {"id": "first", "at": "2028-03-01T00:00:00Z", "sender": "A", "receiver": "a", "type": "call", "label": "Lookup"},
+      {"id": "again", "at": "2028-03-01T00:00:01Z", "sender": "A", "receiver": "a", "type": "retry", "ref": "first", "label": "Lookup"},
+      {"id": "win", "at": "2028-03-01T00:00:01Z", "sender": "a", "receiver": "A", "type": "response", "ref": "again", "label": "Found"},
+      {"id": "late", "at": "2028-03-01T00:00:01Z", "sender": "a", "receiver": "A", "type": "response", "ref": "first", "label": "Busy"},
+      {"id": "done", "at": "2028-03-01T00:00:01Z", "sender": "A", "receiver": "ui", "type": "response", "ref": "start", "label": "Results"}
+    ]
+  },
+  "sequenceText": [
+    "Finding: Stop retrying. The retry succeeded before the first attempt replied.",
+    "Caveat: Times are rounded to seconds. Event order comes from the trace.", "Source: Synthetic lookup trace",
+    "Actor ui: Client", "Actor A: API", "Actor a: API",
+    "Event 1 (start) 2028-02-29T23:59:59Z: ui to A, call: Search",
+    "Event 2 (first) 2028-03-01T00:00:00Z: A to a, call: Lookup",
+    "Event 3 (again) 2028-03-01T00:00:01Z: A to a, retry of first: Lookup",
+    "Event 4 (win) 2028-03-01T00:00:01Z: a to A, response to again: Found",
+    "Event 5 (late) 2028-03-01T00:00:01Z: a to A, response to first: Busy",
+    "Event 6 (done) 2028-03-01T00:00:01Z: A to ui, response to start: Results"
+  ],
+  "invalidSequence": {
+    "schema": 2, "kind": "sequence", "finding": "Unverified reply.", "caveat": "Wrong direction.", "source": "Test",
+    "actors": [{"id": "u", "label": "Client"}, {"id": "s", "label": "Server"}],
+    "events": [
+      {"id": "q", "at": "2028-03-01T00:00:01Z", "sender": "u", "receiver": "s", "type": "call", "label": "Read"},
+      {"id": "r", "at": "2028-03-01T00:00:01Z", "sender": "u", "receiver": "s", "type": "response", "ref": "q", "label": "OK"}
+    ]
+  },
   "multiples": {
     "schema": 2, "kind": "small_multiples", "metric": "Queue delay", "comparable": true,
     "caveat": "Four scheduled probes per service. No causal inference.", "source": "Synthetic release log",

@@ -13,6 +13,26 @@ text = importlib.import_module("hermes_genui.hooks.text_fallback").blocks_as_tex
 cases = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())
 
 
+def test_sequence_refusals(tmp_path: Path) -> None:
+    graph = cases["sequence"]
+    actors, events = graph["actors"], graph["events"]
+    invalid = [cases["invalidSequence"], {**graph, "actors": actors + [actors[0]]},
+               {**graph, "events": []}, {**graph, "events": events * 7}]
+    for index, changes in [
+        (0, {"ref": "first"}), (0, {"at": "2027-02-29T23:59:59Z"}), (0, {"at": "2028-02-29T24:00:00Z"}),
+        (1, {"sender": "absent"}), (1, {"receiver": "A"}), (1, {"id": "start"}), (1, {"label": "*hidden*"}),
+        (2, {"at": events[0]["at"]}), (2, {"ref": "again"}), (2, {"ref": "start"}), (2, {"ref": None}),
+        (3, {"ref": "late"}), (4, {"ref": "win"}), (5, {"type": "other"}), (5, {"ref": []}),
+    ]:
+        changed = events.copy()
+        changed[index] = {**changed[index], **changes}
+        invalid.append({**graph, "events": changed})
+    for bad in invalid:
+        with pytest.raises(ValueError):
+            reports.publish(tmp_path / "blocks", bad)
+    assert not list(tmp_path.iterdir())
+
+
 def test_only_complete_comparable_services_can_win(tmp_path: Path) -> None:
     sample = cases["multiples"]
     web, api = sample["panels"]
