@@ -500,6 +500,8 @@ not a claim that Conduit or other dashboard apps already support it.
   timed readings with units). A graph-only migration creates a new board and keeps the old report.
   A [dependency request in `show_blocks`](core/graph.md#decide-what-to-retry) saves the graph, including
   the optional failed job ID, on a new board. **Full graph data** reveals its text and source JSON.
+  [Uncertainty bands](core/graph.md#decide-whether-to-keep-frost-protection-on) use the same local files
+  for the bound definition, unit, timestamps, estimates, endpoints and explicit gaps. No forecast service is called.
   Text-only calls save nothing. This adds no network calls or prompt text.
 - **Photo URLs** (`photo-urls.txt`): the URLs `find_photos` returned, plus https image URLs returned by Hermes's own
   `image_generate`. Local file paths are never recorded. These are the only images a block may draw.

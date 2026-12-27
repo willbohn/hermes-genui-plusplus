@@ -4,7 +4,15 @@ export type Dependency = {
   schema: 2; kind: "dependency"; finding: string; caveat: string; source: string;
   failed?: string; nodes: { id: string; label: string }[]; edges: [string, string][];
 };
-export type Graph = Dependency;
+type Estimate = { at: string } & (
+  | { value: number; lower: number; upper: number }
+  | { value: number | null; lower: null; upper: null }
+);
+export type Uncertainty = {
+  schema: 2; kind: "uncertainty"; finding: string; caveat: string; source: string;
+  unit: string; bounds: string; points: Estimate[];
+};
+export type Graph = Dependency | Uncertainty;
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -35,7 +43,31 @@ function dependency(value: Record<string, unknown>): value is Dependency {
   return true;
 }
 
+function reading(value: unknown): value is number {
+  return typeof value === "number" && Math.abs(value) <= Number.MAX_SAFE_INTEGER;
+}
+
+function uncertainty(raw: Record<string, unknown>): raw is Uncertainty {
+  const { unit, bounds, points } = raw;
+  if (Object.keys(raw).length !== 8 || typeof unit !== "string" || !/^[A-Za-z0-9%°][A-Za-z0-9%°./-]{0,19}$/.test(unit) ||
+      !words(bounds) || !Array.isArray(points) || !points.length || points.length > 36) return false;
+  let previous = "";
+  for (const point of points) {
+    if (!record(point) || Object.keys(point).length !== 4) return false;
+    const { at, value, lower, upper } = point;
+    if (typeof at !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(at) || at.startsWith("0000") ||
+        at <= previous || !Number.isFinite(Date.parse(at)) || new Date(at).toISOString() !== at.slice(0, -1) + ".000Z") {
+      return false;
+    }
+    previous = at;
+    if (lower === null && upper === null && (value === null || reading(value))) continue;
+    if (!reading(lower) || !reading(value) || !reading(upper) || lower > value || value > upper) return false;
+  }
+  return true;
+}
+
 export function readGraph(raw: unknown): Graph | undefined {
   if (!record(raw) || raw.schema !== 2 || !words(raw.finding) || !words(raw.caveat) || !words(raw.source)) return;
   if (raw.kind === "dependency" && dependency(raw)) return raw;
+  if (raw.kind === "uncertainty" && uncertainty(raw)) return raw;
 }

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .dependency_report import Report
-from .graph import Graph, project
+from .graph import DependencyGraph, Series, project
 
 Codec = Literal["webp", "png"]
 Encoder = Callable[[bytes, Codec], bytes | None]
@@ -20,7 +20,7 @@ class Visual:
     warning: str | None = None
 
 
-def _svg(graph: Graph, key: list[str], edges: list[tuple[str, str]]) -> bytes | None:
+def _svg(graph: DependencyGraph | Series, key: list[str], edges: list[tuple[str, str]]) -> bytes | None:
     # One arrow per row keeps cycles and shared endpoints unambiguous without a layout engine.
     # Stack each timestamp above its value. Row spacing never encodes elapsed time.
     rows = len(key) + len(edges) if graph["kind"] == "dependency" else 2 * len(graph["points"])
@@ -86,6 +86,8 @@ def select(report: Report, *, mermaid: bool = True, svg: bool = True, encode: En
             diagram = ["flowchart TD", *(f"  {name}" for name in ids.values()), *(f"  {a} --> {b}" for a, b in edges)]
             return Visual("\n".join(lines), "mermaid", "\n".join(diagram).encode())
     text = "\n".join(lines)
+    if graph["kind"] == "uncertainty":
+        return Visual(text, warning="No band image available. See the full text for estimates and bounds.")
     image = _svg(graph, key, edges)
     if image is None:
         return Visual(text, warning="Visual omitted. Labels may not fit. See the full text.")
