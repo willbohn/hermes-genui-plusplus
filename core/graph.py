@@ -63,6 +63,14 @@ class SequenceGraph(Header):
     events: list[Call | Related]
 
 
+class StateGraph(Header):
+    kind: Literal["state"]
+    nodes: list[Node]
+    initial: str
+    terminals: list[str]
+    transitions: list[list[str]]
+
+
 class Task(Node):
     start: str
     end: str
@@ -119,7 +127,7 @@ class Uncertainty(Header):
     points: list[Estimate]
 
 
-Graph = DependencyGraph | Series | SequenceGraph | SmallMultiples | Uncertainty | Gantt | ViolinGraph
+Graph = DependencyGraph | Series | SequenceGraph | SmallMultiples | Uncertainty | Gantt | StateGraph | ViolinGraph
 Block = dict[str, object]
 
 
@@ -141,6 +149,40 @@ def _node_ids(nodes: list[Node]) -> set[str]:
             raise ValueError("Invalid or duplicate node id")
         ids.add(key)
     return ids
+
+
+def _states(graph: StateGraph) -> list[str]:
+    nodes, edges = graph["nodes"], graph["transitions"]
+    if (not isinstance(nodes, list) or not nodes or not isinstance(edges, list) or not edges
+            or len(nodes) + len(edges) > MAX_BLOCKS - 3):
+        raise ValueError("Expected states and transitions within the board limit")
+    ids = _node_ids(nodes)
+    initial, terminals = graph["initial"], graph["terminals"]
+    if not isinstance(initial, str) or initial not in ids:
+        raise ValueError("Expected a known initial state")
+    if (not isinstance(terminals, list) or len(terminals) > len(ids)
+            or not all(isinstance(key, str) and key in ids for key in terminals)
+            or len(set(terminals)) != len(terminals)):
+        raise ValueError("Expected distinct terminal state ids")
+    seen: set[tuple[str, str, str]] = set()
+    for edge in edges:
+        if (not isinstance(edge, list) or len(edge) != 3
+                or not all(isinstance(key, str) and key in ids for key in edge[:2])):
+            raise ValueError("Expected two known state ids and a condition")
+        a, b, condition = edge
+        # Address and quantity changes can both send the same order back to review.
+        transition = (a, b, _words(condition))
+        if transition in seen:
+            raise ValueError("Duplicate transition")
+        seen.add(transition)
+    if set(terminals) != ids - {a for a, _, _ in edges}:
+        raise ValueError("Terminal ids must match the states without exits")
+    lines: list[str] = []
+    for node in nodes:
+        key = node["id"]
+        role = (" (initial)" if key == initial else "") + (" (terminal)" if key in terminals else "")
+        lines.append(f"State {key}{role}: {_words(node['label'])}")
+    return lines + [f"From {a} to {b} when: {condition}" for a, b, condition in edges]
 
 
 def _dependencies(graph: DependencyGraph) -> list[str]:
@@ -416,6 +458,8 @@ def project(raw: object) -> list[Block]:
         details = [_words(line) for line in _dependencies(cast(DependencyGraph, raw))]
     elif raw.get("kind") == "sequence" and set(raw) == common | {"actors", "events"}:
         details = [_words(line) for line in _sequence(cast(SequenceGraph, raw))]
+    elif raw.get("kind") == "state" and set(raw) == common | {"nodes", "initial", "terminals", "transitions"}:
+        details = [_words(line) for line in _states(cast(StateGraph, raw))]
     elif raw.get("kind") == "violin" and set(raw) == common | {"unit", "groups"}:
         details = [_words(line) for line in _violin(cast(ViolinGraph, raw))]
     elif raw.get("kind") == "series" and set(raw) == common | {"unit", "points"}:

@@ -55,6 +55,7 @@ def test_graph_without_drawing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(reports.store, "default_root", lambda: tmp_path / "blocks")
     monkeypatch.setattr(tools.show_blocks.surface, "can_draw", lambda **kwargs: False)
     assert show({"blocks": [request_block]}) == "\n\n".join(cases["impactText"])
+    assert show({"blocks": [{"type": "graph", "graph": cases["order"]}]}) == "\n\n".join(cases["orderText"])
     assert not list(tmp_path.iterdir())
 
 
@@ -81,7 +82,7 @@ def test_refused_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         {"blocks": [request_block, request_block]},
         {"blocks": [{**request_block, "extra": 1}]},
         *({"blocks": [{"type": "graph", "graph": cases[key]}]}
-          for key in ("series", "malformed", "unknown", "invalidSequence", "invalidViolin")),
+          for key in ("series", "malformed", "unknown", "invalidSequence", "terminalExit", "invalidViolin")),
     ]:
         assert show(params).startswith("Not drawn")
     assert not list(tmp_path.iterdir())

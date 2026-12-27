@@ -30,6 +30,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   Desktop, Webapp and older text readers keep trace order when timestamps tie.
 - [Dependency boards](core/graph.md#decide-what-to-retry) show which jobs depend on a failed build.
   Desktop and standalone renderers distinguish cycles from shared dependencies and show the full source on request.
+- [State diagrams](core/graph.md#decide-whether-an-order-can-ship) show when an order returns to review,
+  stays there or reaches a terminal state. Older readers get each condition with its origin and destination.
 - [Small multiples](core/graph.md#compare-service-delays) show service readings on shared scales with coverage
   beside each plot. Missing readings leave gaps and prevent a ranking. Mixed units are rejected.
 - [Gantt boards](core/graph.md#decide-when-to-book-a-second-rig) distinguish overlapping tasks from handoffs.

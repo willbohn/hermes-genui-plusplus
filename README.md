@@ -501,6 +501,8 @@ not a claim that Conduit or other dashboard apps already support it.
   A [dependency request in `show_blocks`](core/graph.md#decide-what-to-retry) saves the graph, including
   the optional failed job ID, on a new board. [Sequence diagrams](core/graph.md#decide-whether-to-retry-a-lookup)
   save actor IDs and labels, directed events, UTC timestamps and references to earlier attempts in the same store.
+  A [state diagram](core/graph.md#decide-whether-an-order-can-ship) stores the states, initial and terminal IDs,
+  and transition conditions.
   [Service comparisons](core/graph.md#compare-service-delays)
   save the metric, schedule, service names, readings, units and comparability decision in the same local store.
   [Violin plots](core/graph.md#investigate-slow-requests) store group labels, a shared unit and every raw sample.

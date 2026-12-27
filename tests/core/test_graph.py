@@ -13,6 +13,38 @@ text = importlib.import_module("hermes_genui.hooks.text_fallback").blocks_as_tex
 cases = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())
 
 
+def test_order_rules(tmp_path: Path) -> None:
+    root = tmp_path / "blocks"
+    order = cases["order"]
+    edges = order["transitions"]
+    for bad in [
+        cases["terminalExit"], {**order, "initial": "missing"}, {**order, "terminals": ["sent"]},
+        {**order, "terminals": ["sent", "void", "void"]}, {**order, "terminals": ["sent", "void", []]},
+        {**order, "nodes": order["nodes"] * 2}, {**order, "transitions": edges * 7},
+        *({**order, "transitions": edges + [edge]} for edge in [
+            edges[0], ["check", "ready"], ["ready", "absent", "Unknown"], [[], "ready", "Bad id"],
+            *(["ready", "sent", condition] for condition in [None, " ", "x" * 300, "**bold**"]),
+        ]),
+    ]:
+        with pytest.raises(ValueError):
+            reports.publish(root, bad)
+    assert not list(tmp_path.iterdir())
+    addr = reports.publish(root, order)
+    report = reports.read(root, addr, revision=1)
+    assert report.source.graph == order
+    assert text(report.board["blocks"]).splitlines()[::2] == cases["orderText"]
+    visual = importlib.import_module("hermes_genui.core.graph_visual").select(report)
+    assert visual.warning and visual.text.splitlines() == cases["orderText"]
+
+
+def test_sequence_text_export(tmp_path: Path) -> None:
+    root = tmp_path / "blocks"
+    addr = reports.publish(root, cases["sequence"])
+    report = reports.read(root, addr, revision=1)
+    visual = importlib.import_module("hermes_genui.core.graph_visual").select(report)
+    assert visual.warning and visual.text.splitlines() == cases["sequenceText"]
+
+
 def test_violin_boundaries(tmp_path: Path) -> None:
     groups = [{"label": str(i), "values": values} for i, values in enumerate([
         [0], list(range(9)), [0, 1, 2, 3] * 3, list(range(5)) * 2, [-1.2345678901234567e-300] * 24,
