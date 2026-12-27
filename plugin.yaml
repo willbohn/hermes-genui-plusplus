@@ -14,7 +14,7 @@ description: >-
   and Markdown.
 author: Sagar Mainkar
 license: MIT
-homepage: https://github.com/sagarmainkar/hermes-genui
+homepage: https://github.com/willbohn/hermes-genui-plusplus
 tags: [desktop, generative-ui, charts, dashboards, visualization, photos, markets, recipes, assistant]
 requires_hermes: ">=0.22.5"
 provides_tools: [show_blocks, block_guide, check_render_capability, market_history, find_photos, standin_photos, save_recipe, dashboard, board_page, assistant_setup, assistant_items, assistant_open, assistant_inbox, assistant_calendar, assistant_report, assistant_ideas]

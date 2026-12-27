@@ -1,17 +1,14 @@
 # Security policy
 
-Hermes GenUI draws model-written data inside Hermes Desktop and fetches photos and prices from the web, so security
-reports matter to us.
-
 ## Reporting a vulnerability
 
-Please **don't open a public issue**. Report it privately instead:
+Use [Report a vulnerability](https://github.com/willbohn/hermes-genui-plusplus/security/advisories/new)
+in **Security** on `willbohn/hermes-genui-plusplus`. This goes to the fork, not upstream. If the form is
+unavailable, keep the details confidential. Do not use public issues, PRs, comments or commits.
 
-- on GitHub: **Security → Report a vulnerability** on this repository (private vulnerability reporting).
-
-Include what you found, how to reproduce it, and what an attacker could do with it. You'll get an answer within a
-week, and a fix or a plan within 30 days for anything confirmed. We'll credit you in the release notes unless you'd
-rather not be named.
+Include the fork commit, affected surface, impact and minimal steps with invented data. Never send credentials,
+private prompts, boards, logs, screenshots or employer material, even privately. Disclose substantive AI assistance
+without sending findings to a model. Coordinate disclosure and any public credit with the maintainer.
 
 ## What's in scope
 
@@ -26,4 +23,5 @@ rather not be named.
 
 ## Supported versions
 
-Only the latest release gets fixes. Update with `hermes plugins update hermes-genui`.
+Report problems with this fork’s development builds here. The inherited 0.5.0 version does not identify
+a fork release. Check the source and commit before testing a fix in isolation.

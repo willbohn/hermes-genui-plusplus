@@ -1,7 +1,7 @@
 # Evals: how well models use the blocks
 
 A set of prompts, and a runner that sends them to a model and scores what it draws. Use it to compare models, guide
-designs and proposed fields with numbers instead of impressions. The plan it serves is in issue #42.
+designs and proposed fields with numbers instead of impressions. The original plan was upstream issue #42.
 
 ## What a run does
 
@@ -26,6 +26,9 @@ It also does what Hermes does around the model, so a run is no harsher than a re
 It needs no Hermes, only the plugin's folder and a model behind any OpenAI-compatible API.
 
 ## Running it
+
+Use synthetic data only. The selected endpoint receives the prompts. Use only models you are authorized to run.
+Share summary tables, not transcripts or result files.
 
 ```sh
 # LM Studio (its server port is in the Developer tab; 1234 by default)
@@ -52,7 +55,7 @@ Options:
 - `--max-tokens`: per model call, thinking included (default 12000), so a model that loops still stops.
 - `--guide`: `menu` (the default: a short menu in the `show_blocks` description, plus `block_guide` for the fields)
   or `full` (every block's fields in the description, as before 0.4).
-- `--system-file`: use a real Hermes system prompt instead of the one-line stand-in.
+- `--system-file`: use a synthetic system prompt instead of the one-line stand-in.
 - `--out`: the results file.
 
 ## Adding prompts
@@ -118,4 +121,4 @@ The runner is kinder than real use in two ways:
 - Hermes's real system prompt is longer.
 - Hermes offers many more tools than `show_blocks`.
 
-Use `--system-file` with a captured Hermes prompt to get closer to real conditions.
+Use `--system-file` with a longer synthetic prompt to get closer to real conditions.

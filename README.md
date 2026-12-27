@@ -1,21 +1,22 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
-    <img src="assets/banner-light.svg" alt="Hermes GenUI: charts, tables, timelines, photos, calculators, forms and explainers drawn right in the chat" width="100%">
-  </picture>
-</p>
+# Hermes GenUI++
+
+Hermes GenUI++ is an independent fork of [Sagar Mainkar’s Hermes GenUI v0.5.0](https://github.com/sagarmainkar/hermes-genui/releases/tag/v0.5.0), under the [MIT license](LICENSE).
+It draws charts, tables and interactive reports inside Hermes Desktop and the Webapp, with text fallbacks for chat apps.
+
+**Development preview. Keep your working installation.** The [roadmap](https://github.com/willbohn/hermes-genui-plusplus/blob/aad88ec1b085bfa84ba4712d513e91b741656ff7/ROADMAP.md)
+describes the criteria for recommending a switch, not features you can rely on today. The 0.5 features and demos
+below come from upstream. Both projects use `hermes-genui` in Hermes, so don't enable them side by side.
+
+In this fork, try [chart selection](tests/graph-selection.md), [graph examples](core/graph.md) and
+[offline reports](core/portable.md). See [Unreleased](CHANGELOG.md#unreleased) for changes since the fork.
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-4f7cff"></a>
   <img alt="Hermes 0.22.5 or later" src="https://img.shields.io/badge/hermes-%E2%89%A5%200.22.5-8b5cf6">
   <img alt="Hermes Desktop and Webapp" src="https://img.shields.io/badge/draws%20in-Hermes%20Desktop%20%C2%B7%20Webapp-10b981">
   <img alt="Text fallback for Telegram and CLI" src="https://img.shields.io/badge/text%20fallback-Telegram%20%C2%B7%20CLI-f59e0b">
-  <a href="https://github.com/sagarmainkar/hermes-genui/actions"><img alt="Checks" src="https://github.com/sagarmainkar/hermes-genui/actions/workflows/checks.yml/badge.svg"></a>
+  <a href="https://github.com/willbohn/hermes-genui-plusplus/actions"><img alt="Fork checks on dev" src="https://github.com/willbohn/hermes-genui-plusplus/actions/workflows/checks.yml/badge.svg?branch=dev"></a>
 </p>
-
-**Ask "How's the market?" and get a chart, not a paragraph.** Hermes GenUI lets your Hermes agent answer with
-**real, interactive UI** inside Hermes Desktop and the Hermes Webapp: charts, tables, day-by-day plans, photo strips,
-calculators with live charts, forms, checklists that remember your ticks, and step-by-step explainers.
 
 **New in 0.5:** tap an **ⓘ** or any **chart point** for the details behind it, **nine more chart kinds**, ready board
 prompts behind a **✦ button**, and boards that take their **colours from your Hermes theme**.
@@ -58,7 +59,7 @@ https://github.com/user-attachments/assets/5b274da9-b756-4bb6-be72-9a5427fadc0d
   kinds: gauge, bullet, funnel, pareto, radar, control, bubble, box and treemap.
 - **The ✦ button** in the message box: eight ready board prompts with fields to fill in, plus your own saved ones.
 - **Boards that fit in.** Colours follow your Hermes theme, type follows the chat's text size in Hermes Desktop, and
-  long table cells show in full.
+  long table cells wrap. Check original values before relying on an export.
 - **The assistant closes a "reply owed" once you've answered**, and Today can show Fahrenheit.
 - **Experimental:** small interactive widgets the model builds itself. Off until you turn on Advanced rendering in
   Settings → Plugins → hermes-genui.
@@ -69,26 +70,26 @@ The full list, with thanks to everyone who built it, is in the [changelog](CHANG
 
 ## 🚀 Install
 
-You need [Hermes Agent](https://github.com/NousResearch/hermes-agent) 0.22.5 or later with Hermes Desktop or the
-Webapp. Today, kept dashboards and the Webapp were built and tested on Hermes 0.23.1.
+To check a build without installing it, follow the [isolated build guide](tests/isolated-install.md).
 
-**1. Install the plugin** on the machine that runs Hermes:
+**1. Install a pinned build locally for testing.** Use a disposable machine or VM with a fresh
+[Hermes Agent](https://github.com/NousResearch/hermes-agent) installation, no real accounts or data, and no other
+copy of GenUI. The manifest requires Hermes 0.22.5 or later. Check `hermes plugins install --help` for `--ref`
+before continuing. The catalog entry for `hermes-genui` is not this fork.
+
+Choose a reviewed commit on [this fork’s dev branch](https://github.com/willbohn/hermes-genui-plusplus/commits/dev/).
+Set `GENUI_SHA` to its full 40-character SHA in your test shell, then run:
 
 ```bash
-hermes plugins install sagarmainkar/hermes-genui --enable   # add -p <profile> for a profile other than default
-hermes config set tools.tool_search.enabled off             # keeps the plugin's tools in view (why: below)
-hermes gateway restart                                       # loads the plugin's tools and data routes
+hermes plugins install willbohn/hermes-genui-plusplus --ref "${GENUI_SHA:?Set GENUI_SHA first}" --enable
+hermes plugins list
 ```
 
-Already have it? `hermes plugins update hermes-genui`, then `hermes gateway restart`.
-
-> [!NOTE]
-> **Several profiles?** Install it in the **default** profile as well as the profiles you use it in. With the plugin
-> in two or more profiles but not in the default one, Hermes Desktop can keep reloading it
-> ([why](#%EF%B8%8F-troubleshooting)).
-
-Prefer clicking? In Hermes Desktop, open **Capabilities → Plugins → Install from Git** and enter
-`sagarmainkar/hermes-genui`, then run the second and third lines above.
+Confirm that `hermes-genui` is enabled. Check the source and revision in the test profile’s `plugins/.install-metadata.json`
+against your pin. The name and version alone cannot identify the fork. Both projects use the same settings,
+board paths and `show_blocks` calls. A [pinned install](https://hermes-agent.nousresearch.com/docs/user-guide/features/plugins) doesn't
+follow new commits. Test a different pin in a fresh environment rather than forcing a reinstall over upstream.
+Start the test gateway after installation. Do not restart a live gateway.
 
 **2. Switch on the drawing half** where you chat:
 
@@ -100,16 +101,19 @@ In the Webapp this switch is per browser: see [the note below](#-using-the-webap
 
 **3. Start a new chat and try:**
 
-> *Compare NVDA, AAPL and MSFT over the past year* · *Plan a 4-day Yosemite trip for two* · *Explain how transformers
-> work* · *Set up my personal assistant with sample data* · *Create an executive dashboard*
+> *Draw a table of invented counts: North 12, South 18. Show the total.*
+
+Check for both rows and a total of 30. Use synthetic data for testing, including the examples below.
 
 > [!IMPORTANT]
-> **Why turn off tool search?** Hermes's default (`auto`) hides plugin tools behind a search bridge, where the model
+> **Optional in the test environment:** `hermes config set tools.tool_search.enabled off`. Hermes's default (`auto`) hides plugin tools behind a search bridge, where the model
 > has to write each board as escaped text inside another call. Big boards often break there: you'll see red
 > "Unnamed call" rows before the board appears. With tool search off, every tool in that profile is offered on each
 > message, so a profile with many MCP servers uses more tokens. A separate profile just for hermes-genui avoids that.
 
 ### ✅ Where it works
+
+This table records upstream compatibility reports, not test results for a GenUI++ release.
 
 | Where you chat | Boards in chat | Today and sidebar pages | To turn it on |
 |---|:---:|:---:|---|
@@ -119,9 +123,9 @@ In the Webapp this switch is per browser: see [the note below](#-using-the-webap
 | **Webapp on an Android phone** | ✅ (reported by a user) | Not tested yet | The same switch, in each browser on the phone. |
 | **Webapp in Safari on a Mac** | ✅ | Not tested yet | The same switch on Hermes v0.23.3 or newer. On older Hermes, use the [workaround](#safari-on-a-mac). |
 | **Webapp in Firefox** | Not tested yet | Not tested yet | Same switch as other browsers. |
-| **Hermes dashboard** (`hermes dashboard`) | ❌ shows a raw `::blocks` line | ❌ | Nothing to switch on: it has no block renderer ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). **Use the Webapp instead**: it runs in any browser, phones included. |
+| **Hermes dashboard** (`hermes dashboard`) | ❌ shows a raw `::blocks` line | ❌ | Nothing to switch on: it has no block renderer ([upstream #4](https://github.com/sagarmainkar/hermes-genui/issues/4)). **Use the Webapp instead**: it runs in any browser, phones included. |
 | **The Hermes app** by Nous Research (0.4.1 or newer) | 📝 text and Markdown tables (tested on iPhone; confirmed on Android by a user) | ❌ | Nothing to do: the plugin sees the message came from the app and has the model write text. For boards, open the Webapp in the phone's browser. |
-| **Other phone apps built on the dashboard** (Conduit on iOS, community Android apps) | ❌ shows a raw `::blocks` line | ❌ | Same cause as the dashboard ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). Open the Webapp in the phone's browser instead. |
+| **Other phone apps built on the dashboard** (Conduit on iOS, community Android apps) | ❌ shows a raw `::blocks` line | ❌ | Same cause as the dashboard ([upstream #4](https://github.com/sagarmainkar/hermes-genui/issues/4)). Open the Webapp in the phone's browser instead. |
 | **Telegram, the CLI, other apps that use Hermes as a backend** | 📝 text and Markdown tables | ❌ | Nothing to do: the plugin sees the chat can't draw and has the model write text. |
 
 The personal assistant's checks and dashboard refreshes run on the machine that runs Hermes, whichever app you look
@@ -195,15 +199,14 @@ Sidebar pages belong to a profile: after switching profiles, the rows for that p
 > - **The Hermes app** by Nous Research can't draw blocks: since 0.4.1 it gets answers as text and Markdown tables,
 >   like Telegram. Use the Webapp there for boards.
 > - **Other phone apps built on the Hermes dashboard** (Conduit on iOS, community Android apps) can't draw blocks and
->   show a raw `::blocks` line instead ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). Use the Webapp
+>   show a raw `::blocks` line instead ([upstream #4](https://github.com/sagarmainkar/hermes-genui/issues/4)). Use the Webapp
 >   there.
 > - Telegram and other chat apps still get every answer as text.
 
 ### Hermes on one machine, Desktop on another
 
-Say a Mac mini at home and a laptop that connects to it. Run the install commands on the machine that runs Hermes.
-Then, on each computer whose Desktop app connects to it, use **Install from Git** with `sagarmainkar/hermes-genui` and
-switch **Desktop** on. The drawing half lives in each Desktop app, not on the server.
+The drawing half lives in each Desktop app. For a remote test, use the same fork commit on both isolated
+machines. Don't mix an upstream Desktop renderer with a GenUI++ gateway.
 
 ### 🔑 Optional keys, for more and better photos
 
@@ -465,7 +468,7 @@ blocks images or can't draw Mermaid. This is separate from Desktop's Markdown do
 ### Standalone board pages for compatible hosts
 
 GenUI also ships a self-contained renderer for external clients implementing the board-page contract
-([discussion #89](https://github.com/sagarmainkar/hermes-genui/discussions/89)). This is an integration API,
+([upstream discussion #89](https://github.com/sagarmainkar/hermes-genui/discussions/89)). This is an integration API,
 not a claim that Conduit or other dashboard apps already support it.
 
 - `GET /api/plugins/hermes-genui/blocks/{id}/page` uses the authenticated dashboard's effective profile.
@@ -497,6 +500,8 @@ not a claim that Conduit or other dashboard apps already support it.
 ## 🔒 Privacy, network and security
 
 **What leaves your machine**
+
+The plugin’s User-Agent for market, weather and photo requests includes its ID, version and this fork’s public URL.
 
 | When | Who is contacted |
 |---|---|
@@ -628,31 +633,27 @@ Found a security issue? Please see [SECURITY.md](SECURITY.md).
 | **Today** or your dashboards are missing from the sidebar | Same cause in the Webapp. Otherwise you're in another profile: pages belong to the profile they were made in, and show a few seconds after you switch to it. |
 | "This page isn't in this profile…" | Switch back to the profile the page was made in, or ask Hermes to make it here. |
 | Today says nothing needs you, right after setup | The first check is still running. Look under **Scheduled jobs → Personal assistant check**, or say *Run the assistant's check now*. |
-| "Couldn't load this block" | Run `hermes gateway restart` after installing or updating. If it's one reply in an otherwise working chat, the model wrote a tag without drawing: ask *"draw it with blocks"*. |
-| Hermes Desktop flickers, or an open page closes by itself after a few seconds | A Hermes bug when the plugin is installed in two or more profiles but not in the default one: Desktop and the gateway each copy the plugin's drawing half from a different profile, so it is replaced and reloaded every few seconds. Install the plugin in the default profile too (`hermes plugins install sagarmainkar/hermes-genui --enable`), then reload Desktop. |
+| "Couldn't load this block" | Check that the test gateway loaded the same build as Desktop. If it's one reply in an otherwise working chat, the model wrote a tag without drawing: ask *"draw it with blocks"*. |
+| Hermes Desktop flickers, or an open page closes by itself | Multiple profiles can compete to load the renderer. Reproduce in a clean test installation with just one profile and one renderer. |
 | A board arrives as text | You're outside Hermes Desktop and the Webapp (Telegram, the CLI), which is by design. In Desktop, check the plugin's **Desktop** switch. |
 | "workspace failed to render: Can't find variable: requestIdleCallback" | A Hermes bug ([hermes-agent#148538](https://github.com/NousResearch/hermes-agent/issues/148538)) in Safari and in every browser on iPhone and iPad, fixed in Hermes v0.23.3. Update Hermes. On a Mac you can also use the [Safari workaround](#safari-on-a-mac). |
-| A literal `::blocks{id="…"}` line, in the Hermes dashboard or a phone app built on it (the Hermes app by Nous Research on 0.4.0) | The dashboard draws nothing and reports itself as `local`, like Desktop, so the Markdown fallback is skipped too. Open the chat in the Webapp (on a phone too) or Hermes Desktop, or ask for a Markdown table. In the Hermes app, update the plugin to 0.4.1. |
+| A literal `::blocks{id="…"}` line, in the Hermes dashboard or a phone app built on it (the Hermes app by Nous Research on 0.4.0) | The dashboard draws nothing and reports itself as `local`, like Desktop, so the Markdown fallback is skipped too. Open the chat in the Webapp (on a phone too) or Hermes Desktop, or ask for a Markdown table. |
 | Red "Unnamed call" rows, or `tool_call 'calls' is not valid JSON` | Tool search is on. Run `hermes config set tools.tool_search.enabled off` (add `-p <profile>`), then start a new chat. |
 | The model built an HTML widget instead | Start a new chat, or ask "draw it with blocks". Tool search being on can also cause this; see Install. |
 | Few or slow photos | Add a photo key above. A source that fails is skipped automatically and retried after 10 minutes. |
 
 ## 🤝 Contributing
 
-New recipes, fixes and new blocks are all welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for:
-- the layout;
-- how to add a recipe, a data tool or a block type;
-- the checks every pull request must pass.
-
-Bigger ideas, new block types included, start in [Discussions → Ideas](https://github.com/sagarmainkar/hermes-genui/discussions/categories/ideas).
-Each block costs space in the model's guide on every message, so we agree on the design there before the code.
+Contributing is optional. If you want to help, see the [contribution guide](CONTRIBUTING.md) for tests, AI
+assistance and how to propose storage changes or new blocks in a design PR against this fork’s `dev` branch.
+Use invented examples only. Never submit private material. [Report vulnerabilities privately](SECURITY.md).
 
 ## 💛 Credits
 
-Built by [Sagar Mainkar](https://github.com/sagarmainkar), with Claude as a pair programmer. Made for the
+The original Hermes GenUI was built by [Sagar Mainkar](https://github.com/sagarmainkar), with Claude as a pair programmer. Made for the
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) community.
 
-**Thank you** to the people who built 0.5 with us:
+**Thank you** to the people who built upstream 0.5:
 [@leosgarza](https://github.com/leosgarza) (tap cards, nine chart kinds, richer cards and wide boards),
 [@phild4747](https://github.com/phild4747) (board pages for other apps and safe saves),
 [@apoapostolov](https://github.com/apoapostolov) (the widget block and its switch),
@@ -669,7 +670,7 @@ image-tool photos, tick-and-send tables and the eval prompts),
 [@leosgarza](https://github.com/leosgarza) (boards you keep working on, placement, full screen, follow-up suggestions
 and export),
 [@phild4747](https://github.com/phild4747) (better explanations and comparisons, and saved ticks on reopened boards).
-And thanks to everyone who reported an issue, among them [@GeorgeChaparov](https://github.com/GeorgeChaparov) (#86).
+And thanks to everyone who reported an issue, among them [@GeorgeChaparov](https://github.com/GeorgeChaparov) (upstream #86).
 
 And to the people who made 0.3 better:
 [@apoapostolov](https://github.com/apoapostolov) (found and fixed price charts on Windows),

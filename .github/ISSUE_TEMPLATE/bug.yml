@@ -2,37 +2,40 @@ name: Bug
 description: Something draws wrong, breaks, or doesn't work as described
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: >-
+        Use synthetic data only. No private prompts, screenshots, board files, logs or credentials.
+        [Report vulnerabilities privately](https://github.com/willbohn/hermes-genui-plusplus/security/advisories/new).
   - type: textarea
     id: what
     attributes:
       label: What happened, and what did you expect?
-      placeholder: "I asked 'compare TCS and Infosys' and the chart showed…"
+      placeholder: "North 12 and South 18 should total 30. The table shows 12."
     validations:
       required: true
   - type: textarea
-    id: prompt
+    id: steps
     attributes:
-      label: The prompt you used
+      label: Minimal steps with invented data
     validations:
       required: true
   - type: input
     id: versions
     attributes:
       label: Versions
-      description: "`hermes --version` and the plugin version from `hermes plugins show hermes-genui`"
+      description: Hermes version and GenUI++ commit, not command output.
     validations:
       required: true
   - type: dropdown
     id: surface
     attributes:
       label: Where
-      options: [Hermes Desktop, Telegram, CLI, Other chat app]
+      options: [Hermes Desktop, Webapp, Telegram, CLI, Other chat app]
     validations:
       required: true
   - type: textarea
-    id: board
+    id: assistance
     attributes:
-      label: Screenshot or board JSON (optional)
-      description: >-
-        Boards are stored in your profile under plugin-data/hermes-genui/blocks/<id>.json.
-        Remove anything private before pasting.
+      label: Substantive AI assistance, if any
+      description: Name the tool and its role. Do not paste transcripts.

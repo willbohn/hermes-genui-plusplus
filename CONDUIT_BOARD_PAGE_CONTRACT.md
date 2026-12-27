@@ -3,7 +3,7 @@
 **Status:** Revised v1 proposal following maintainer feedback;
 not implemented.
 
-Related discussions:
+Historical discussions about upstream GenUI and Conduit:
 
 - [GenUI #89](https://github.com/sagarmainkar/hermes-genui/discussions/89)
 - [Conduit #585](https://github.com/kaishi00/hermes-conduit-desktop/issues/585)
