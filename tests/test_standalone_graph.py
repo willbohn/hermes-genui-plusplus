@@ -132,6 +132,9 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         elif case == "violin":
             check_violin(cdp, size)
         elif case == "sequence":
+            # Both clients indent Markdown lists and their individual items.
+            cdp.js("""document.head.appendChild(document.createElement('style')).textContent =
+              'body .hb-blocks ol {padding-inline-start:18px} body .hb-blocks li {padding-inline-start:2px}'""")
             check_sequence(cdp, size)
         elif case == "order":
             check_order(cdp, size)
@@ -155,8 +158,66 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         tree = cdp.call("Accessibility.getFullAXTree")["nodes"]
         names = [node.get("name", {}).get("value") for node in tree if not node["ignored"]]
         assert "Full graph data" in names and all(line in names for line in expected)
+        if case in ("sequence", "sankey"):
+            check_mark_contrast(cdp, scheme)
+        if case == "impact" and payload is native:
+            check_board_return(cdp)
 
     run_responsive_probe(str(CHROME), page, tmp_path, after_probe=verify)
+
+
+def check_board_return(cdp: CDP) -> None:
+    # A chat pinned to its last message can move as the fixed board returns to the transcript.
+    cdp.key(" ", "Space", 32)
+    wait_js(cdp, "!document.querySelector('.hb-graph-data')")
+    cdp.js("""(() => {
+      const chat = document.querySelector('#hb-standalone-root');
+      chat.style.cssText = 'height:400px;overflow:auto';
+      const header = document.createElement('div');
+      header.style.cssText = 'position:sticky;top:0;height:60px;margin-bottom:500px;z-index:2';
+      chat.prepend(header);
+      chat.appendChild(document.createElement('div')).style.height = '500px';
+      window.expandButton = chat.querySelector('.hb-expand');
+      expandButton.focus();
+    })()""")
+    cdp.key(" ", "Space", 32)
+    wait_js(cdp, "document.activeElement.matches('.hb-overlay-close')")
+    cdp.key("Tab", "Tab", 9)
+    assert cdp.js("document.activeElement.matches('.hb-graph-toggle')")
+    cdp.key(" ", "Space", 32)
+    wait_js(cdp, "!!document.querySelector('.hb-board-overlay .hb-graph-data')")
+    cdp.js("document.querySelector('#hb-standalone-root').scrollTop = 550")
+    cdp.key("Escape", "Escape", 27)
+    wait_js(cdp, "!document.querySelector('.hb-board-overlay') && document.activeElement === expandButton")
+    assert cdp.js("""(() => {
+      const r = expandButton.getBoundingClientRect();
+      return expandButton.contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2));
+    })()""")
+
+
+def check_mark_contrast(cdp: CDP, scheme: str) -> None:
+    # Reproduce host colors, then paint each computed fill at its actual opacity over the chat surface.
+    dark = scheme == "dark"
+    cdp.js(f"""document.querySelector('.hb-blocks').style.cssText +=
+      ';background:{'#06060a' if dark else '#f2f2f2'};color:{'#eee' if dark else '#171719'};'
+      + '--hb-accent-ink:{'#9595fd' if dark else '#3131b0'}'""")
+    ratios = cdp.js("""[...document.querySelectorAll('.hb-sequence rect, .hb-sankey path')].map(mark => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      const luminance = () => {
+        const rgb = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => v / 255);
+        const [r, g, b] = rgb.map(x => x <= .04045 ? x/12.92 : ((x+.055)/1.055)**2.4);
+        return .2126*r + .7152*g + .0722*b + .05;
+      };
+      ctx.fillStyle = getComputedStyle(mark.closest('.hb-blocks')).backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      const bg = luminance(), style = getComputedStyle(mark);
+      ctx.fillStyle = style.fill;
+      ctx.globalAlpha = Number(style.opacity) * Number(style.fillOpacity);
+      ctx.fillRect(0, 0, 1, 1);
+      const ratio = luminance() / bg;
+      return Math.max(ratio, 1/ratio);
+    })""")
+    assert min(ratios) >= 3
 
 
 def check_violin(cdp: CDP, size: int) -> None:
