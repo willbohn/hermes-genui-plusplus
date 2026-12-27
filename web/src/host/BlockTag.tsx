@@ -236,10 +236,19 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
     // actions.rest is left out of the deps on purpose: it is a per-render closure over the same door.
   }, [address, id, validId, role, refresh, viewing]);
 
+  const returning = useRef(false);
   const close = () => {
+    returning.current = true;
     setExpanded(false);
-    expandRef.current?.focus();  // the dialog hands focus back to the control it opened from
   };
+
+  useLayoutEffect(() => {
+    if (expanded || !returning.current) return;
+    returning.current = false;
+    const opener = expandRef.current;
+    if (!opener) return;
+    opener.focus({ preventScroll: true });
+  }, [expanded]);
 
   useEffect(() => {
     if (expanded) closeRef.current?.focus();  // an open dialog owns the keyboard
@@ -296,7 +305,11 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   if (state.kind === "failed") return null;
   return (
     <BlockActions.Provider value={{ ...actions, blockId: id }}>
-      <div className="hb-tag" ref={tagRef} {...chrome.bind}>
+      <div className="hb-tag" ref={tagRef} {...chrome.bind}
+        onFocusCapture={e => revealControl(e.target)}
+        onClickCapture={e => {
+          if (e.target instanceof HTMLElement && e.target.matches(".hb-graph-toggle")) revealControl(e.target);
+        }}>
         <button ref={expandRef} type="button" className="hb-expand" aria-label="Expand board" aria-haspopup="dialog"
           onClick={() => setExpanded(true)}>
           <IconExpand />
@@ -323,6 +336,35 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
       )}
     </BlockActions.Provider>
   );
+}
+
+// The transcript follows the tail after the fixed board returns to normal flow. Its resize
+// observer can move the opener again after focus, so check through the following paint.
+function revealControl(control: HTMLElement) {
+  if (!control.matches(".hb-expand, .hb-export, .hb-graph-toggle")) return;
+  const thread = control.closest<HTMLElement>('[data-slot="aui_thread-viewport"]');
+  const modal = control.closest(".hb-board-overlay");
+  function reveal() {
+    if (document.activeElement !== control || !control.scrollIntoView) return;
+    const box = control.getBoundingClientRect();
+    if (control.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))) return;
+    // Mark deliberate navigation through the scroll event. Never clear a host-owned jump.
+    if (!modal && thread && !thread.hasAttribute("data-timeline-jumping")) {
+      thread.dataset.timelineJumping = "hb-expand";
+      requestAnimationFrame(() => {
+        if (thread.dataset.timelineJumping === "hb-expand") delete thread.dataset.timelineJumping;
+      });
+    }
+    control.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+  }
+  // Wait for layout, the host's bottom snap and its final animation tick, not a timer.
+  let frames = modal || !thread ? 1 : 4;
+  function settle() {
+    if (document.activeElement !== control) return;
+    if (--frames) requestAnimationFrame(settle);
+    else reveal();
+  }
+  requestAnimationFrame(settle);
 }
 
 /** The controls a real Tab press can reach inside the open dialog, in tab order. The focusable set minus the
