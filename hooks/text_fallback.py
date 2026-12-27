@@ -22,6 +22,7 @@ from ..blocks.table import check_table
 from ..core.check import MAX_NESTING, child_lists
 from ..core.info import info_items
 from ..core import drawn, store, surface
+from ..core.graph_selection import plain_reading
 
 __all__ = ["CONTAINERS", "RENDERERS", "arithmetic", "blocks_as_text", "replace_tags", "text_only"]
 
@@ -222,17 +223,26 @@ def text_only(response_text: str = "", platform: str = "", **kwargs) -> str | No
     """The transform_llm_output hook: on platforms that can't draw blocks, and for a message sent from a Hermes phone
     app, the reply with its tags as text.
 
-    On Hermes Desktop ("local", "desktop") it only puts back a lost tag (see _with_lost_tag) and gives each tag its own
-    paragraph (see _own_paragraphs). None (leave the reply as it is) for a reply with no tag, or if anything goes
+    On Hermes Desktop ("local", "desktop") it puts back a lost tag (see _with_lost_tag) and gives each tag its own
+    paragraph (see _own_paragraphs). A simple reading can replace its tag. None for no change or if anything goes
     wrong; Hermes then sends the reply unchanged.
     """
-    session_drawn = drawn.take_marked(str(kwargs.get("session_id") or ""))
+    session = str(kwargs.get("session_id") or "")
+    session_drawn = drawn.take_marked(session)
     if not isinstance(response_text, str):
         return None
     # A Hermes phone app's message gets text like Telegram, though its session says "desktop" (#4).
     if str(platform or "").strip().lower() in DRAWS_BLOCKS and not surface.phone_turn():
         try:
             reply = _with_lost_tag(response_text, session_drawn) or response_text
+            if len(session_drawn) == 1 and surface.question_for(session) == "reading":
+                address, ready = session_drawn[0]
+                tag = f'::blocks{{id="{address}"}}'
+                lines = reply.split("\n")
+                if not ready and tag in lines and not any(FENCE.match(line) for line in lines):
+                    reading = plain_reading(store.load(address))
+                    if reading:
+                        return "\n".join(reading if line == tag else line for line in lines)
             spaced = _own_paragraphs(reply)
         except Exception:  # the hook must never break a reply
             return None

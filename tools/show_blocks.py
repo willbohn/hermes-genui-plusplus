@@ -6,6 +6,7 @@ import math
 from ..blocks.chart import CHART_KINDS
 from ..blocks.common import align_word, board_address, follow_up_problems, follow_up_words, link_problems, link_words
 from ..core import advanced, drawn, store, surface
+from ..core.graph_selection import prefer_chart
 from ..core.catalog_text import describe, icons_line, spec
 from ..core.catalog_text import menu as core_menu
 from ..core.guide import GUIDE
@@ -349,6 +350,10 @@ def show_blocks(params: dict, **kwargs) -> str:
     links = _link_addresses(params.get("links"), target, problems) if params.get("links") is not None else None
     if problems:
         return _not_drawn(problems)
+    if set(params) == {"blocks"}:
+        candidate = prefer_chart(blocks, surface.question_for(session_id))
+        if candidate is not blocks and not check_blocks(candidate) and not too_big(candidate):
+            blocks = candidate
     blocks = resolve_includes(blocks, problems)
     if not problems:  # an included board can take the whole one past the nesting limit or the details cap
         problems = [p for p in (too_deep(blocks), too_many_details(blocks)) if p]
