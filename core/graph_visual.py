@@ -87,7 +87,7 @@ def select(report: Report, *, mermaid: bool = True, svg: bool = True, encode: En
             return Visual("\n".join(lines), "mermaid", "\n".join(diagram).encode())
     text = "\n".join(lines)
     if graph["kind"] != "dependency" and graph["kind"] != "series":
-        return Visual(text, warning="No image available for this graph. See the full text.")
+        return Visual(text, warning="Visual omitted for this graph type. See the full text.")
     image = _svg(graph, key, edges)
     if image is None:
         return Visual(text, warning="Visual omitted. Labels may not fit. See the full text.")

@@ -7,6 +7,7 @@ from typing import Literal, NotRequired, TypedDict, cast
 
 from ..blocks.common import MAX_STRING
 from .check import MAX_BLOCKS
+from .coverage import MAX_SAFE_INTEGER, comparison
 
 
 class Header(TypedDict):
@@ -62,6 +63,23 @@ class SequenceGraph(Header):
     events: list[Call | Related]
 
 
+class Panel(TypedDict):
+    service: str
+    unit: str
+    values: list[int | float | None]
+
+
+class SmallMultiples(TypedDict):
+    schema: Literal[2]
+    kind: Literal["small_multiples"]
+    metric: str
+    comparable: bool
+    schedule: list[str]
+    panels: list[Panel]
+    caveat: str
+    source: str
+
+
 class Estimate(Point):
     lower: int | float | None
     upper: int | float | None
@@ -74,7 +92,7 @@ class Uncertainty(Header):
     points: list[Estimate]
 
 
-Graph = DependencyGraph | Series | SequenceGraph | Uncertainty
+Graph = DependencyGraph | Series | SequenceGraph | SmallMultiples | Uncertainty
 Block = dict[str, object]
 
 
@@ -229,10 +247,42 @@ def _series(graph: Series | Uncertainty) -> list[str]:
     return lines
 
 
+def _multiples(graph: SmallMultiples) -> list[str]:
+    schedule, panels = graph["schedule"], graph["panels"]
+    if (not isinstance(schedule, list) or not 2 <= len(schedule) <= 12
+            or not isinstance(panels, list) or not 2 <= len(panels) <= 12
+            or not isinstance(graph["comparable"], bool)):
+        raise ValueError("Expected 2-12 services, 2-12 scheduled slots and a comparability flag")
+    samples: dict[str, list[tuple[str, float | None]]] = {}
+    for panel in panels:
+        if not isinstance(panel, dict) or set(panel) != {"service", "unit", "values"}:
+            raise ValueError("Expected service, unit and values")
+        name, unit, values = panel["service"], panel["unit"], panel["values"]
+        if not isinstance(name, str) or name in samples:
+            raise ValueError("Expected distinct service names")
+        if not isinstance(unit, str) or unit != panels[0]["unit"]:
+            raise ValueError("Use one common unit for all services")
+        if (not isinstance(values, list) or len(values) != len(schedule)
+                or any(v is not None and (type(v) not in (int, float) or abs(v) > MAX_SAFE_INTEGER) for v in values)):
+            raise ValueError("Expected one safe reading or null per scheduled slot")
+        samples[name] = list(zip(schedule, values, strict=True))
+
+    # The coverage helper validates identifiers, schedule and finiteness, and owns the ranking decision.
+    finding, *details = comparison(samples, unit=panels[0]["unit"], expected=schedule, comparable=graph["comparable"])
+    if len(details) + 3 > MAX_BLOCKS:
+        raise ValueError("Comparison exceeds the board limit")
+    return [f"Finding: {_words(graph['metric'])}. {finding['text']}", f"Caveat: {_words(graph['caveat'])}",
+            f"Source: {_words(graph['source'])}", *(block["text"] for block in details)]
+
+
 def project(raw: object) -> list[Block]:
     """Validate at publication and recovery. Never accept an independent, possibly stale fallback."""
     if not isinstance(raw, dict) or type(raw.get("schema")) is not int or raw["schema"] != 2:
         raise ValueError("Unsupported graph schema")
+    if raw.get("kind") == "small_multiples" and set(raw) == {
+        "schema", "kind", "metric", "schedule", "panels", "comparable", "caveat", "source",
+    }:
+        return [{"type": "text", "text": _words(line)} for line in _multiples(cast(SmallMultiples, raw))]
     common = {"schema", "kind", "finding", "caveat", "source"}
     if raw.get("kind") == "dependency" and set(raw) - {"failed"} == common | {"nodes", "edges"}:
         details = _dependencies(cast(DependencyGraph, raw))
