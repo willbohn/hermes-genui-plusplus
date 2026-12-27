@@ -46,8 +46,9 @@ env -i PATH="$PATH" HOME="$d" HERMES_HOME="$d/profile" TMPDIR="$d" UV_CACHE_DIR=
 `host.js` mounts each shipped `desktop/plugin.js` in offline Chromium through its registered directive. The SDK and host are substitutes. Playwright forwards the plugin's own requests to its FastAPI router in process. No server listens. Each reopen uses a new browser context. This tests the original renderer, not Hermes transcript parsing, host routing, plugin replacement or a working ++ client.
 
 The cold, revised case on each pin also opens [schema 2 boards](../../core/graph.md). The legacy checker and
-shipped directive must accept every line, including the two jobs named Test, the return edge, the schedule's
-calendar, overlapping trials and both milestones. The local reader then recovers each exact graph. The checklist scenarios below still use schema 1.
+shipped directive must accept every line of the dependency examples, sequence trace and lab schedule,
+including retries, tied replies, overlapping trials and both milestones. The local reader then recovers each exact graph. The checklist scenarios below
+still use schema 1.
 
 ## Observations in offline Chromium 159
 

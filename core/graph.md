@@ -29,12 +29,24 @@ Pass this request to `show_blocks` using its existing array of open objects:
 
 Use one graph on a fresh board without other options. This is a request to publish the whole board,
 not a block to nest or mix with other types. Text-only calls return the equivalent directly without saving.
-The request isn't advertised in the model menu. The tool draws `dependency` and `gantt`.
+The request isn't advertised in the model menu. The tool draws `dependency`, `sequence` and `gantt`.
 
 Both renderers show one row per prerequisite or leaf. Follow each arrow to a dependent, then find its
 row by ID. Multiple arrows to `ship` mean multiple requirements, not multiple releases. **Full graph data**
 opens the generated text and exact source JSON, even if drawing fails. The disclosure doesn't persist.
 
+## Decide whether to retry a lookup
+
+In the [synthetic trace](../tests/fixtures/graphs.json), the client asks API `A` to search. `A` calls API `a`
+twice. The retry gets **Found** before the first attempt returns **Busy**. Stop retrying. The last reply
+from `a` belongs to the first attempt, not the retry. All four final events have the same timestamp.
+The event numbers give their order, not the time between them.
+
+Use the `sequence` object from the fixture as the `graph` value in the `show_blocks` request above.
+Read the rows from top to bottom. Each arrow starts with a dot under the sender and points to the receiver.
+A dashed arrow is a response. The row also names both IDs, the event and any earlier attempt it refers to.
+**Full graph data** includes the same actor key and numbered events that older readers get as plain text.
+The `invalidSequence` example sends a response in the direction of the call. The tool rejects the whole trace.
 ## Decide when to book a second rig
 
 Use the `gantt` object from the [lab schedule](../tests/fixtures/gantt.json) as `graph` in the same
@@ -82,6 +94,14 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
   Optional `failed` names one known job by ID. Its downstream jobs are those reachable by following one
   or more arrows. Downstream does not mean a job ran or failed. A cycle label requires a path back to the
   same ID. Without `failed`, the original text stays unchanged and the drawing doesn't infer a failure.
+- **sequence** requires `actors` and nonempty `events`. Supply 2 to 8 actors in column order, each with an
+  `id` and `label` as for a job. Each event has its own `id`, `at`, `sender`, `receiver`, `type` and `label`.
+  Event IDs follow the same rules but are unique within the event list. Use two distinct actor IDs for the
+  sender and receiver. Use UTC seconds as for `series` below, but ties are valid. Times cannot go backwards.
+  The array gives the exact trace order, even for ties. Do not sort by ID or group responses by request.
+  A `call` has no `ref`. A `retry` adds `ref`, the ID of an earlier call or retry with the same sender and
+  receiver. A `response` adds `ref` to identify the exact earlier call or retry and reverses its direction.
+  An attempt can have zero or more responses. No timeout or outcome is inferred.
 - **gantt** requires `calendar: "all-days"`, `zone` and 1–36 ordered `items`, including at least one task.
   Each item has a unique `id` (same rules as jobs), a `label` and either `start` and `end` for a task or
   `at` for a milestone. Use Gregorian `YYYY-MM-DD` dates, not timestamps. End must follow start. All boundaries,
@@ -103,7 +123,7 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
 Each generated line, including its prefix, must fit the legacy 300-character text limit. Use printable text
 with single internal spaces and no leading or trailing whitespace. The validator rejects formatting characters
 (asterisk, underscore, backtick, tilde, square and angle brackets, backslash, ampersand and pipe) rather than
-changing the text. Each node, edge, reading or schedule item takes one more block.
+changing the text. Each actor, event, node, edge, reading or schedule item takes one more block.
 Schedules also use one calendar line (underscores in validated zone names are literal). The limit is 40 blocks. A short chat may
 still end with a preview notice. The board and Markdown keep all lines. Extend the discriminated union and
 projection for a new kind, not the storage layout. Change schema for incompatible meanings or projections.
@@ -164,5 +184,5 @@ a fresh address. If the source is invalid or missing, use a verified backup in i
 
 Run [the isolated checks](../tests/isolated-install.md) with `tests/core/test_graph.py` and
 `tests/test_standalone_graph.py` for migration failure, route parity and both shipped renderer entries.
-The [rollback check](../spikes/rollback/README.md) also reads the dependency and schedule fixtures in 0.5.0 and 0.4.1.
+The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence and schedule fixtures in 0.5.0 and 0.4.1.
 These are browser and API controls, not installed-client sign-off.

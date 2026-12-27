@@ -499,7 +499,9 @@ not a claim that Conduit or other dashboard apps already support it.
   response and standalone page include the verified graph (finding, caveat, source and job dependencies or
   timed readings with units). A graph-only migration creates a new board and keeps the old report.
   A [dependency request in `show_blocks`](core/graph.md#decide-what-to-retry) saves the graph, including
-  the optional failed job ID, on a new board. **Full graph data** reveals its text and source JSON.
+  the optional failed job ID, on a new board. [Sequence diagrams](core/graph.md#decide-whether-to-retry-a-lookup)
+  save actor IDs and labels, directed events, UTC timestamps and references to earlier attempts in the same store.
+  **Full graph data** reveals the text and source JSON for each kind.
   [Gantt boards](core/graph.md#decide-when-to-book-a-second-rig) use the same files and disclosure for
   task and milestone IDs, labels, dates, calendar and time zone. They don't read your personal calendar.
   Text-only calls save nothing. This adds no network calls or prompt text.
