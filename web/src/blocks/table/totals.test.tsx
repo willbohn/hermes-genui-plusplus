@@ -125,6 +125,18 @@ it("keeps shop names when a count has no readable amounts", async () => {
   expect((await tableCsvBlob(table).text()).trim()).toBe("Shop\r\nEast\r\nWest");
 });
 
+it("prefers nonblank text and keeps scalar fallbacks in cells and source labels", async () => {
+  const [table] = readBlocks([{ type: "table", columns: [{ id: "tag", label: "Tag" },
+    { id: "sources", label: "Sources", kind: "sources" }], rows: [
+    { tag: false, sources: [0] },
+    { tag: { text: " ", value: 0 }, sources: [{ label: false }] },
+    { tag: { label: true }, sources: [{ label: 12, name: "  Log  " }] },
+    { tag: { text: 0, number: "  original  " }, sources: [{ title: 42 }] },
+  ] }]);
+  if (table?.type !== "table" || !("structured" in table)) throw Error("lost table");
+  expect((await tableCsvBlob(table).text())).toBe("Tag,Sources\r\nNo,0\r\n0,No\r\nYes,  Log  \r\n  original  ,42\r\n");
+});
+
 it("reads each source once, including separate nested sources", async () => {
   const { block } = corpus[0];
   const sources = [{ label: "POS" }];

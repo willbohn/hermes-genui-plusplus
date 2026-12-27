@@ -1461,7 +1461,11 @@ class TestBoardFiles:
             board = {"blocks": [{"type": "list", "items": items}]}
         else:
             rows = [{"id": key, "note": {"text": value}} for key, value in records]
-            rows[-2]["note"] = {"text": " \t", "label": " ", "number": "OK"}
+            rows[23]["note"] = {"text": " \t", "label": " ", "number": "OK"}
+            variants = [17, {"value": 17}, {"number": 42}, {"text": " ", "value": 0}, {"value": False}]
+            for i, (raw_note, shown) in enumerate(zip(variants, ["17", "17", "42", "0", "No"], strict=True), 24):
+                rows[i]["note"] = raw_note
+                records[i][1] = shown
             rows[-1]["note"] = {"text": "", "value": note}
             board = {"blocks": [{"type": "table", "filterable": True, "rows": rows,
                                  "columns": [{"id": "id", "label": "ID"}, {"id": "note", "label": "Note"}]}]}
