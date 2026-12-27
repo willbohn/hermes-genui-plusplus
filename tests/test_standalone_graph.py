@@ -79,17 +79,20 @@ def test_ambiguous_or_inline_source(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.parametrize("width,size,scheme", [(375, 28, "dark"), (1280, 14, "light")])
-@pytest.mark.parametrize("case", ["impact", "sequence", "multiples", "order"])
+@pytest.mark.parametrize("case", ["impact", "sequence", "multiples", "gantt", "order"])
 def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                       width: int, size: int, scheme: str, case: str) -> None:
-    expected = cases[case + "Text"]
+    fixture = json.loads((ROOT / "tests/fixtures/gantt.json").read_bytes()) if case == "gantt" else cases
+    graph, expected = fixture[case], fixture[case + "Text"]
+    if case == "gantt":
+        monkeypatch.setenv("TZ", "Asia/Tokyo" if size == 14 else "Pacific/Honolulu")
     root = tmp_path / "blocks"
     api = importlib.import_module("hermes_genui.dashboard.plugin_api")
     for store in (reports.store, api.store):
         monkeypatch.setattr(store, "default_root", lambda: root)
         monkeypatch.setattr(store, "profile_stores", lambda: [])
     tool = importlib.import_module("hermes_genui.tools.show_blocks")
-    result = tool.show_blocks({"blocks": [{"type": "graph", "graph": cases[case]}]})
+    result = tool.show_blocks({"blocks": [{"type": "graph", "graph": graph}]})
     assert 'id="' in result, result
     addr = result.split('id="')[1][:8]
     app = FastAPI()
@@ -100,7 +103,7 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         page_html = http.get(url + "/page").text
         assert http.get(url + "/markdown").json()["markdown"] == "\n\n".join(expected)
     data = json.loads(page_html.split('id="hb-standalone-data" type="application/json">')[1].split('</script>')[0])
-    assert native["pp_graph"] == data["pp_graph"] == cases[case]
+    assert native["pp_graph"] == data["pp_graph"] == graph
     assert native["blocks"] == data["blocks"]
     payload = data if renderer == (ROOT / "core/assets/standalone.js").read_text(encoding="utf-8") else native
     page = tmp_path / "probe.html"
@@ -117,7 +120,11 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         wait_js(cdp, "!!document.querySelector('.hb-blocks .hb-text')")
         lines = "[...document.querySelectorAll('.hb-blocks .hb-text')].map(el => el.innerText)"
         assert cdp.js(lines) == expected[:3]
-        if case == "sequence":
+        if case == "gantt":
+            zone = "Asia/Tokyo" if size == 14 else "Pacific/Honolulu"
+            assert cdp.js("Intl.DateTimeFormat().resolvedOptions().timeZone") == zone
+            check_gantt(cdp, size)
+        elif case == "sequence":
             check_sequence(cdp, size)
         elif case == "order":
             check_order(cdp, size)
@@ -134,7 +141,7 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         cdp.key(" ", "Space", 32)
         wait_js(cdp, f"{toggle}.ariaExpanded === 'true'")
         assert cdp.js(lines) == expected
-        assert json.loads(cdp.js("document.querySelector('.hb-graph-data').textContent")) == cases[case]
+        assert json.loads(cdp.js("document.querySelector('.hb-graph-data').textContent")) == graph
         assert cdp.js("document.documentElement.scrollWidth <= innerWidth + 1")
         tree = cdp.call("Accessibility.getFullAXTree")["nodes"]
         names = [node.get("name", {}).get("value") for node in tree if not node["ignored"]]
@@ -192,6 +199,30 @@ def check_order(cdp: CDP, size: int) -> None:
         ["Approved (ready)", "Quantity changed", "Go to Review (check)"],
         ["Approved (ready)", "Carrier collected", "Go to Shipped (sent)"],
     ]
+
+
+def check_gantt(cdp: CDP, size: int) -> None:
+    # 14 civil days, not elapsed hours. The spring clock change falls in the last two days.
+    assert cdp.js("getComputedStyle(document.querySelector('.hb-gantt')).fontSize") == f"{size}px"
+    assert cdp.js("document.querySelector('.hb-gantt').innerText.includes('America/New_York')")
+    assert cdp.js("[...document.querySelectorAll('.hb-gantt-row strong')].map(el => el.textContent)") == [
+        "Trial (a)", "Trial (b)", "Inspection (check)", "Calibration (c)", "Weekend run (d)", "Sign-off (done)",
+    ]
+    assert cdp.js("[...document.querySelectorAll('.hb-gantt-row')].map(el => el.innerText.split('\\n').slice(1))") == [
+        ["2028-02-28 to 2028-03-01", "Overlaps: b"], ["2028-02-29 to 2028-03-02", "Overlaps: a"],
+        ["Milestone · 2028-03-01"], ["2028-03-02 to 2028-03-03", "No overlaps"],
+        ["2028-03-11 to 2028-03-13", "No overlaps"], ["Milestone · 2028-03-13"],
+    ]
+    marks = cdp.js("""[...document.querySelectorAll('.hb-gantt-track')].map(track => {
+      const axis = track.getBoundingClientRect(), mark = track.firstElementChild;
+      const { left, right, width, height } = mark.getBoundingClientRect();
+      if (!width || !height || !mark.checkVisibility()) return null;
+      const day = x => (x - axis.left) * 14 / axis.width;
+      return mark.classList.contains('hb-gantt-milestone') ? [day((left+right)/2)] : [day(left), day(right)];
+    })""")
+    assert len(marks) == 6
+    for mark, days in zip(marks, [[0, 2], [1, 3], [2], [3, 4], [12, 14], [14]], strict=True):
+        assert mark == pytest.approx(days, abs=0.01)
 
 
 def check_sequence(cdp: CDP, size: int) -> None:

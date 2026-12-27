@@ -2,7 +2,7 @@
 
 import math
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, NotRequired, TypedDict, cast
 
 from ..blocks.common import MAX_STRING
@@ -71,6 +71,22 @@ class StateGraph(Header):
     transitions: list[list[str]]
 
 
+class Task(Node):
+    start: str
+    end: str
+
+
+class Milestone(Node):
+    at: str
+
+
+class Gantt(Header):
+    kind: Literal["gantt"]
+    calendar: Literal["all-days"]
+    zone: str
+    items: list[Task | Milestone]
+
+
 class Panel(TypedDict):
     service: str
     unit: str
@@ -100,7 +116,7 @@ class Uncertainty(Header):
     points: list[Estimate]
 
 
-Graph = DependencyGraph | Series | SequenceGraph | SmallMultiples | Uncertainty | StateGraph
+Graph = DependencyGraph | Series | SequenceGraph | SmallMultiples | Uncertainty | Gantt | StateGraph
 Block = dict[str, object]
 
 
@@ -317,6 +333,64 @@ def _multiples(graph: SmallMultiples) -> list[str]:
             f"Source: {_words(graph['source'])}", *(block["text"] for block in details)]
 
 
+def _day(value: object) -> date:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise ValueError("Expected a calendar date in YYYY-MM-DD")
+    return date.fromisoformat(value)
+
+
+def _gantt(graph: Gantt) -> list[str]:
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    zone, items = graph["zone"], graph["items"]
+    if graph["calendar"] != "all-days":
+        raise ValueError("Expected all-days calendar")
+    if (not isinstance(zone, str) or len(zone) > 80
+            or not re.fullmatch(r"UTC|[A-Z][a-z]+(?:/[A-Za-z0-9_+-]+){1,2}", zone)):
+        raise ValueError("Expected UTC or a named time zone")
+    if zone != "UTC":
+        try:
+            ZoneInfo(zone)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError("Unknown time zone") from exc
+    if not isinstance(items, list) or not 1 <= len(items) <= MAX_BLOCKS - 4:
+        raise ValueError("Expected schedule items within the board limit")
+    ids: set[str] = set()
+    dates: list[date] = []
+    tasks: list[Task] = []
+    for item in items:
+        if not isinstance(item, dict) or set(item) not in ({"id", "label", "at"}, {"id", "label", "start", "end"}):
+            raise ValueError("Expected id, label and either at or start and end")
+        key = item["id"]
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,39}", key) or key in ids:
+            raise ValueError("Invalid or duplicate schedule id")
+        ids.add(key)
+        _words(item["label"])
+        if "at" in item:
+            dates.append(_day(item["at"]))
+        else:
+            start, end = _day(item["start"]), _day(item["end"])
+            if start >= end:
+                raise ValueError("Task end must be after start")
+            dates.extend((start, end))
+            tasks.append(item)
+    if not tasks or (max(dates) - min(dates)).days > 92:
+        raise ValueError("Include at least one task and span at most 92 calendar days")
+
+    # The validated zone key may contain underscores. Only the fixed calendar line skips _words.
+    lines = [f"Calendar: {zone}. All days count. Start included, end excluded. Milestones take no time."]
+    for item in items:
+        name = f"{item['id']}: {item['label']}."
+        if "at" in item:
+            lines.append(_words(f"Milestone {name} {item['at']}."))
+        else:
+            others = [t["id"] for t in tasks if t["id"] != item["id"]
+                      and t["start"] < item["end"] and item["start"] < t["end"]]
+            overlaps = f"Overlaps: {', '.join(others)}." if others else "No overlaps."
+            lines.append(_words(f"Task {name} {item['start']} to {item['end']}. {overlaps}"))
+    return lines
+
+
 def project(raw: object) -> list[Block]:
     """Validate at publication and recovery. Never accept an independent, possibly stale fallback."""
     if not isinstance(raw, dict) or type(raw.get("schema")) is not int or raw["schema"] != 2:
@@ -326,17 +400,19 @@ def project(raw: object) -> list[Block]:
     }:
         return [{"type": "text", "text": _words(line)} for line in _multiples(cast(SmallMultiples, raw))]
     common = {"schema", "kind", "finding", "caveat", "source"}
-    if raw.get("kind") == "dependency" and set(raw) - {"failed"} == common | {"nodes", "edges"}:
-        details = _dependencies(cast(DependencyGraph, raw))
+    if raw.get("kind") == "gantt" and set(raw) == common | {"zone", "calendar", "items"}:
+        details = _gantt(cast(Gantt, raw))
+    elif raw.get("kind") == "dependency" and set(raw) - {"failed"} == common | {"nodes", "edges"}:
+        details = [_words(line) for line in _dependencies(cast(DependencyGraph, raw))]
     elif raw.get("kind") == "sequence" and set(raw) == common | {"actors", "events"}:
-        details = _sequence(cast(SequenceGraph, raw))
+        details = [_words(line) for line in _sequence(cast(SequenceGraph, raw))]
     elif raw.get("kind") == "state" and set(raw) == common | {"nodes", "initial", "terminals", "transitions"}:
-        details = _states(cast(StateGraph, raw))
+        details = [_words(line) for line in _states(cast(StateGraph, raw))]
     elif raw.get("kind") == "series" and set(raw) == common | {"unit", "points"}:
-        details = _series(cast(Series, raw))
+        details = [_words(line) for line in _series(cast(Series, raw))]
     elif raw.get("kind") == "uncertainty" and set(raw) == common | {"unit", "bounds", "points"}:
-        details = _series(cast(Uncertainty, raw))
+        details = [_words(line) for line in _series(cast(Uncertainty, raw))]
     else:
         raise ValueError("Unsupported graph kind or fields")
-    lines = [f"{key.title()}: {_words(raw[key])}" for key in ("finding", "caveat", "source")]
-    return [{"type": "text", "text": _words(line)} for line in lines + details]
+    lines = [_words(f"{key.title()}: {_words(raw[key])}") for key in ("finding", "caveat", "source")]
+    return [{"type": "text", "text": line} for line in lines + details]
