@@ -29,7 +29,7 @@ Pass this request to `show_blocks` using its existing array of open objects:
 
 Use one graph on a fresh board without other options. This is a request to publish the whole board,
 not a block to nest or mix with other types. Text-only calls return the equivalent directly without saving.
-The request isn't advertised in the model menu. The tool draws `dependency`, `sequence`, `small_multiples`, `uncertainty` and `gantt`.
+The request isn't advertised in the model menu. The tool draws `dependency`, `sequence`, `state`, `small_multiples`, `violin`, `uncertainty` and `gantt`.
 
 Both renderers show one row per prerequisite or leaf. Follow each arrow to a dependent, then find its
 row by ID. Multiple arrows to `ship` mean multiple requirements, not multiple releases. **Full graph data**
@@ -59,6 +59,16 @@ A diamond sits on a date boundary and takes no time. The weekend run covers two 
 New York's spring clock change makes that weekend one hour shorter. Readers in other zones see the same dates.
 **Full graph data** shows the original JSON and the same overlap list that older readers get as text.
 
+## Decide whether an order can ship
+
+An approved order has a new address. Send it back to Review. A quantity change also sends it back,
+but pending evidence keeps it in Review. Shipped and Cancelled end the process for different reasons.
+
+Use the `order` graph in [the fixtures](../tests/fixtures/graphs.json) as the `graph` value in the
+`show_blocks` request above. Each state has its own heading. Read each condition under that heading,
+then follow the arrow to the named state. **Stay in** marks a self-loop. **Full graph data** lists all
+six rules in source order alongside the JSON. These rules describe possible moves, not recorded events.
+
 ## Compare service delays
 
 Check the API probes before prioritizing a fix. In the `multiples` [fixture](../tests/fixtures/graphs.json),
@@ -85,6 +95,22 @@ At 04:00 all three values are zero. At 05:00 the dot has no band. The labels dis
 when a narrow band fits under the dot. **Full graph data** includes every timestamp and the original JSON.
 The portable visual selector returns the complete text and a warning instead of a bounds-free series image.
 
+## Investigate slow requests
+
+Pass `violin` from the [fixtures](../tests/fixtures/graphs.json) as `graph` in the request above.
+Steady and Split both have a median of 50 ms. Steady never exceeds 60 ms. Six of Split's twelve requests
+exceed the 70 ms budget, so investigate Split first. No Split request took 50 ms. Counting the dots
+or reading the ordered samples in **Full graph data** gives the same answer without interpreting a curve.
+Pilot has only three samples, Offline has none and Fixed has twelve identical readings.
+
+The dots share one horizontal scale. Close readings stack vertically without moving along that scale.
+Draw a curve only for at least 10 samples with at least 5 distinct values. These are display rules, not a
+significance test. Otherwise show the reason and just the points, or **No samples** for an empty group.
+For each eligible group, sum equal-weight Gaussian kernels with bandwidth one tenth of its observed range.
+Evaluate at 101 evenly spaced positions from minimum to maximum, divide by the largest result and mirror
+about the center line. Compare positions, not areas or peak heights. Smoothing can hide gaps or exaggerate
+clusters, especially with outliers. Use the raw samples for counts and thresholds.
+
 ## Publish from Python
 
 The internal Python producer calls `publish(root, graph)` in [dependency_report.py](dependency_report.py).
@@ -108,8 +134,8 @@ with TemporaryDirectory() as home:
 ## Schema 2
 
 [project](graph.py) validates and generates the fallback together. Supply exactly `schema` (integer 2), `kind`,
-`caveat`, `source` and the fields below. Supply `finding` for dependency, sequence and series only. Small multiples
-compute the finding instead. The finding, qualifications and source are the first three visible text blocks.
+`caveat`, `source` and the fields below. Supply `finding` for every kind except `small_multiples`,
+which computes the finding instead. The finding, qualifications and source are the first three visible text blocks.
 Do not supply a second copy of the fallback. The writer refuses unknown fields, kinds or versions before writing.
 
 - **dependency** requires nonempty `nodes` and `edges`. Each node has a stable, case-sensitive `id` matching
@@ -128,6 +154,12 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
   A `call` has no `ref`. A `retry` adds `ref`, the ID of an earlier call or retry with the same sender and
   receiver. A `response` adds `ref` to identify the exact earlier call or retry and reverses its direction.
   An attempt can have zero or more responses. No timeout or outcome is inferred.
+- **state** uses the same `nodes` and ID rules. `initial` names one starting ID. `terminals` lists exactly
+  the IDs without outgoing transitions, once each. An empty list means the process has no terminal states.
+  Each entry in the nonempty `transitions` list is `[from, to, condition]`, for example
+  `["ready", "check", "Address changed"]`. Both endpoints must exist. The condition is literal plain text,
+  never evaluated. The triple must be unique. The same endpoints may have several conditions. The diagram
+  shows all supplied states, even disconnected ones. It does not check reachability or choose between rules.
 - **small_multiples** requires a `metric` label, boolean `comparable`, an ordered `schedule` of 2 to 12
   distinct slot names and 2 to 12 `panels`. Each panel has a unique `service`, the same case-sensitive
   `unit` and a `values` array with one number or `null` per slot. Use the [coverage helper's identifiers](coverage.md)
@@ -145,6 +177,10 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
   holiday exclusions or conversions to the viewer's zone. Use `UTC` or a regional IANA key such as
   `America/New_York` available in the publisher's local time zone database. If the reader doesn't recognize
   the zone, the board stays readable as text.
+- **violin** requires one `unit` as for series and 1 to 8 `groups`. Give each a unique plain `label` and
+  `values` with 0 to 24 observed numbers within the series limits. Preserve order, repeats and zeros.
+  The `invalidViolin` fixture includes `null`. Reject the request rather than silently changing the count.
+  Describe incomplete sampling in `caveat`. Each group uses a heading and one line per ten samples or part thereof.
 - **series** requires one `unit` and nonempty `points`. A point has `at` (a real UTC instant in
   `YYYY-MM-DDTHH:MM:SSZ`, strictly increasing, no ties) and `value`. The instant identifies the sample.
   Hours range from `00` to `23`. Write midnight as `00:00:00Z` on the new date, never `24:00:00Z` on the old one.
@@ -163,7 +199,7 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
 Each generated line, including its prefix, must fit the legacy 300-character text limit. Use printable text
 with single internal spaces and no leading or trailing whitespace. The validator rejects formatting characters
 (asterisk, underscore, backtick, tilde, square and angle brackets, backslash, ampersand and pipe) rather than
-changing the text. Small multiples group readings into lines. Other graphs use one line per actor, event, node, edge, reading or schedule item.
+changing the text. Small multiples and violin plots group readings into lines. Other graphs use one line per actor, event, node, edge, reading or schedule item.
 Schedules also use one calendar line (underscores in validated zone names are literal).
 The board limit is 40 blocks. A short chat may
 still end with a preview notice. The board and Markdown keep all lines. Extend the discriminated union and
@@ -226,5 +262,5 @@ a fresh address. If the source is invalid or missing, use a verified backup in i
 Run [the isolated checks](../tests/isolated-install.md) with `tests/core/test_graph.py` and
 `tests/test_standalone_graph.py` for migration failure, route parity and both shipped renderer entries.
 Run `tests/test_standalone_uncertainty.py` to check band positions against the forecast in both bundles.
-The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence, service, forecast and schedule fixtures in 0.5.0 and 0.4.1.
+The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence, order, service, violin, forecast and schedule fixtures in 0.5.0 and 0.4.1.
 These are browser and API controls, not installed-client sign-off.

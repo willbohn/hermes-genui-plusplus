@@ -1,17 +1,21 @@
 // Both clients keep the verified projection outside the drawing's error boundary.
 import { useState, type ReactNode } from "react";
 import { DependencyDiagram } from "./Dependency";
+import { StateDiagram } from "./StateDiagram";
 import { SequenceDiagram } from "./Sequence";
 import { ServicePanels } from "./ServicePanels";
 import { UncertaintyDiagram } from "./Uncertainty";
 import { GanttDiagram } from "./Gantt";
+import { ViolinDiagram } from "./Violin";
 import type { Graph } from "./read";
 
 export function Diagram({ graph }: { graph: Graph }) {
   switch (graph.kind) {
+    case "state": return <StateDiagram graph={graph} />;
     case "sequence": return <SequenceDiagram graph={graph} />;
     case "small_multiples": return <ServicePanels graph={graph} />;
     case "gantt": return <GanttDiagram graph={graph} />;
+    case "violin": return <ViolinDiagram graph={graph} />;
     case "dependency": return <DependencyDiagram graph={graph} />;
     case "uncertainty": return <UncertaintyDiagram graph={graph} />;
   }

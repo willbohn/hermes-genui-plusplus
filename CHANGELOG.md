@@ -24,10 +24,14 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - [Graph schema 2](core/graph.md) keeps job IDs separate from labels and missing readings separate from zero.
   Readings use strictly increasing UTC timestamps with hours `00` to `23`. Both board routes return verified
   data alongside ordinary text. Older readers can use the text alone.
+- [Violin plots](core/graph.md#investigate-slow-requests) show how two samples with the same median can differ.
+  Every group shows its count. Small or nearly constant samples keep the dots without a smoothed curve.
 - [Sequence diagrams](core/graph.md#decide-whether-to-retry-a-lookup) show which attempt each service answered.
   Desktop, Webapp and older text readers keep trace order when timestamps tie.
 - [Dependency boards](core/graph.md#decide-what-to-retry) show which jobs depend on a failed build.
   Desktop and standalone renderers distinguish cycles from shared dependencies and show the full source on request.
+- [State diagrams](core/graph.md#decide-whether-an-order-can-ship) show when an order returns to review,
+  stays there or reaches a terminal state. Older readers get each condition with its origin and destination.
 - [Small multiples](core/graph.md#compare-service-delays) show service readings on shared scales with coverage
   beside each plot. Missing readings leave gaps and prevent a ranking. Mixed units are rejected.
 - [Gantt boards](core/graph.md#decide-when-to-book-a-second-rig) distinguish overlapping tasks from handoffs.

@@ -13,6 +13,66 @@ text = importlib.import_module("hermes_genui.hooks.text_fallback").blocks_as_tex
 cases = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())
 
 
+def test_order_rules(tmp_path: Path) -> None:
+    root = tmp_path / "blocks"
+    order = cases["order"]
+    edges = order["transitions"]
+    for bad in [
+        cases["terminalExit"], {**order, "initial": "missing"}, {**order, "terminals": ["sent"]},
+        {**order, "terminals": ["sent", "void", "void"]}, {**order, "terminals": ["sent", "void", []]},
+        {**order, "nodes": order["nodes"] * 2}, {**order, "transitions": edges * 7},
+        *({**order, "transitions": edges + [edge]} for edge in [
+            edges[0], ["check", "ready"], ["ready", "absent", "Unknown"], [[], "ready", "Bad id"],
+            *(["ready", "sent", condition] for condition in [None, " ", "x" * 300, "**bold**"]),
+        ]),
+    ]:
+        with pytest.raises(ValueError):
+            reports.publish(root, bad)
+    assert not list(tmp_path.iterdir())
+    addr = reports.publish(root, order)
+    report = reports.read(root, addr, revision=1)
+    assert report.source.graph == order
+    assert text(report.board["blocks"]).splitlines()[::2] == cases["orderText"]
+    visual = importlib.import_module("hermes_genui.core.graph_visual").select(report)
+    assert visual.warning and visual.text.splitlines() == cases["orderText"]
+
+
+def test_sequence_text_export(tmp_path: Path) -> None:
+    root = tmp_path / "blocks"
+    addr = reports.publish(root, cases["sequence"])
+    report = reports.read(root, addr, revision=1)
+    visual = importlib.import_module("hermes_genui.core.graph_visual").select(report)
+    assert visual.warning and visual.text.splitlines() == cases["sequenceText"]
+
+
+def test_violin_boundaries(tmp_path: Path) -> None:
+    groups = [{"label": str(i), "values": values} for i, values in enumerate([
+        [0], list(range(9)), [0, 1, 2, 3] * 3, list(range(5)) * 2, [-1.2345678901234567e-300] * 24,
+    ])]
+    graph = {**cases["violin"], "groups": groups}
+    root = tmp_path / "blocks"
+    report = reports.read(root, reports.publish(root, graph), revision=1)
+    assert report.source.graph == graph
+    lines = text(report.board["blocks"]).splitlines()[::2]
+    assert [line.rsplit(": ", 1)[1] for line in lines if "(n=" in line] == [
+        "Raw points only (small sample)", "Raw points only (small sample)", "Raw points only (few distinct values)",
+        "Gaussian density and raw points", "Raw points only (constant)",
+    ]
+
+
+def test_violin_refusals(tmp_path: Path) -> None:
+    graph = cases["violin"]
+    group = graph["groups"][0]
+    invalid = [cases["invalidViolin"], {**graph, "unit": "two units"}, {**graph, "groups": []},
+               {**graph, "groups": [group, group]}, {**graph, "groups": [{**group, "count": 12}]}]
+    for values in [None, "12", [False], ["0"], [float("nan")], [float("inf")], [2**53], [1] * 25]:
+        invalid.append({**graph, "groups": [{**group, "values": values}]})
+    for bad in invalid:
+        with pytest.raises(ValueError):
+            reports.publish(tmp_path / "blocks", bad)
+    assert not list(tmp_path.iterdir())
+
+
 def test_sequence_refusals(tmp_path: Path) -> None:
     graph = cases["sequence"]
     actors, events = graph["actors"], graph["events"]

@@ -82,7 +82,7 @@ def test_ambiguous_or_inline_source(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.parametrize("width,size,scheme", [(375, 28, "dark"), (1280, 14, "light")])
-@pytest.mark.parametrize("case", ["impact", "sequence", "multiples", "gantt"])
+@pytest.mark.parametrize("case", ["impact", "sequence", "multiples", "gantt", "order", "violin"])
 def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                       width: int, size: int, scheme: str, case: str) -> None:
     fixture = json.loads((ROOT / "tests/fixtures/gantt.json").read_bytes()) if case == "gantt" else cases
@@ -96,6 +96,7 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         monkeypatch.setattr(store, "profile_stores", lambda: [])
     tool = importlib.import_module("hermes_genui.tools.show_blocks")
     result = tool.show_blocks({"blocks": [{"type": "graph", "graph": graph}]})
+    assert 'id="' in result, result
     addr = result.split('id="')[1][:8]
     app = FastAPI()
     app.include_router(api.router)
@@ -128,8 +129,12 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
             zone = "Asia/Tokyo" if size == 14 else "Pacific/Honolulu"
             assert cdp.js("Intl.DateTimeFormat().resolvedOptions().timeZone") == zone
             check_gantt(cdp, size)
+        elif case == "violin":
+            check_violin(cdp, size)
         elif case == "sequence":
             check_sequence(cdp, size)
+        elif case == "order":
+            check_order(cdp, size)
         elif case == "multiples":
             check_multiples(cdp, size)
         else:
@@ -150,6 +155,45 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         assert "Full graph data" in names and all(line in names for line in expected)
 
     run_responsive_probe(str(CHROME), page, tmp_path, after_probe=verify)
+
+
+def check_violin(cdp: CDP, size: int) -> None:
+    assert cdp.js("getComputedStyle(document.querySelector('.hb-violin strong')).fontSize") == f"{size}px"
+    assert cdp.js("[...document.querySelectorAll('.hb-violin strong')].map(el => el.innerText)") == [
+        cases["violinText"][i] for i in (3, 6, 9, 11, 12)
+    ]
+    # A right-to-left host must not swap the axis endpoints while leaving the dots in place.
+    cdp.js("document.documentElement.dir = 'rtl'")
+    assert cdp.js("""[...document.querySelectorAll('.hb-violin-scale')].map(scale =>
+      [...scale.children].sort((a,b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+        .map(el => el.textContent))""") == [["20 ms", "80 ms"]] * 4
+    cdp.js("document.documentElement.dir = 'ltr'")
+    # Recover the 20..80 ms readings from screen coordinates, including repeats and empty groups.
+    rows = cdp.js("""[...document.querySelectorAll('.hb-violin section')].map(row => {
+      const svg = row.querySelector('svg');
+      if (!svg) return [[], []];
+      const {left, width} = svg.getBoundingClientRect();
+      const points = [...row.querySelectorAll('circle')].map(el => {
+        const box = el.getBoundingClientRect(); return [20+60*(box.left+box.width/2-left)/width, box.top];
+      });
+      const shape = svg.querySelector('polygon');
+      if (!shape) return [points, []];
+      const box = shape.getBoundingClientRect();
+      const heights = [...shape.points].map(p => Math.abs(p.matrixTransform(shape.getScreenCTM()).y
+        - box.top - box.height/2));
+      return [points, heights];
+    })""")
+    for i, ((points, heights), group) in enumerate(zip(rows, cases["violin"]["groups"], strict=True)):
+        assert [p[0] for p in points] == pytest.approx(group["values"], abs=0.01)
+        assert len(set(map(tuple, points))) == len(points)
+        if i >= 2:
+            assert not heights
+            continue
+        assert heights[:101] == pytest.approx(heights[:100:-1], abs=0.01)
+        if i == 0:
+            assert heights[50] > 2 * max(heights[0], heights[100])
+        else:
+            assert min(heights[0], heights[100]) > 2 * heights[50]
 
 
 def check_impact(cdp: CDP, size: int) -> None:
@@ -174,6 +218,33 @@ def check_impact(cdp: CDP, size: int) -> None:
         return [source.querySelector('strong').textContent, label.textContent];
       }))""") == [["Build (b)", "Test (t1)"], ["Build (b)", "Test (t2)"], ["Test (t1)", "Release (ship)"],
                   ["Test (t2)", "Release (ship)"], ["Test (t2)", "Review (audit)"], ["Review (audit)", "Test (t2)"]]
+
+
+def check_order(cdp: CDP, size: int) -> None:
+    assert cdp.js("getComputedStyle(document.querySelector('.hb-state-diagram strong')).fontSize") == f"{size}px"
+    assert cdp.js("[...document.querySelectorAll('.hb-state-diagram h4')].map(el => el.textContent)") == [
+        "Review (check) · Initial", "Approved (ready)", "Shipped (sent) · Terminal", "Cancelled (void) · Terminal",
+    ]
+    # Read labelled arrows, not the source payload or the disclosure.
+    assert cdp.js("""[...document.querySelectorAll('.hb-state-diagram section')].flatMap(row =>
+      [...row.querySelectorAll('li')].map(edge => {
+        const condition = edge.querySelector('span');
+        const target = edge.querySelector('b');
+        const arrow = edge.querySelector('svg').getBoundingClientRect();
+        if (!(condition.getBoundingClientRect().right <= arrow.left && arrow.width > 0 &&
+              arrow.right <= target.getBoundingClientRect().left)) return 'misplaced';
+        const path = edge.querySelector('path');
+        const at = n => path.getPointAtLength(n).matrixTransform(path.getScreenCTM());
+        if (at(path.getTotalLength()).x >= at(path.getTotalLength() - Math.hypot(7, 7)).x) return 'reversed';
+        return [row.querySelector('h4').textContent, condition.textContent, target.textContent];
+      }))""") == [
+        ["Review (check) · Initial", "Evidence pending", "Stay in Review (check)"],
+        ["Review (check) · Initial", "Checks passed", "Go to Approved (ready)"],
+        ["Review (check) · Initial", "Rejected", "Go to Cancelled (void)"],
+        ["Approved (ready)", "Address changed", "Go to Review (check)"],
+        ["Approved (ready)", "Quantity changed", "Go to Review (check)"],
+        ["Approved (ready)", "Carrier collected", "Go to Shipped (sent)"],
+    ]
 
 
 def check_gantt(cdp: CDP, size: int) -> None:

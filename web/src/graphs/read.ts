@@ -9,6 +9,9 @@ type Message = Node & { at: string; sender: string; receiver: string } & (
   { type: "call" } | { type: "retry" | "response"; ref: string }
 );
 export type Sequence = Header & { kind: "sequence"; actors: Node[]; events: Message[] };
+export type StateGraph = Header & {
+  kind: "state"; nodes: Node[]; initial: string; terminals: string[]; transitions: [string, string, string][];
+};
 export type Gantt = Header & {
   kind: "gantt"; calendar: "all-days"; zone: string;
   items: (Node & ({ start: string; end: string } | { at: string }))[];
@@ -16,6 +19,9 @@ export type Gantt = Header & {
 export type SmallMultiples = {
   schema: 2; kind: "small_multiples"; metric: string; comparable: boolean; caveat: string; source: string;
   schedule: string[]; panels: { service: string; unit: string; values: (number | null)[] }[];
+};
+export type Violin = Header & {
+  kind: "violin"; unit: string; groups: { label: string; values: number[] }[];
 };
 type Estimate = { at: string } & (
   | { value: number; lower: number; upper: number }
@@ -25,7 +31,7 @@ export type Uncertainty = Header & {
   kind: "uncertainty";
   unit: string; bounds: string; points: Estimate[];
 };
-export type Graph = Dependency | Sequence | SmallMultiples | Uncertainty | Gantt;
+export type Graph = Dependency | Sequence | SmallMultiples | Uncertainty | Gantt | StateGraph | Violin;
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -46,6 +52,25 @@ function nodeIds(nodes: unknown[]): Set<string> | undefined {
     ids.add(node.id);
   }
   return ids;
+}
+
+function state(value: Record<string, unknown>): value is StateGraph {
+  const { nodes, initial, terminals, transitions } = value;
+  if (!Array.isArray(nodes) || !nodes.length || !Array.isArray(transitions) || !transitions.length ||
+      nodes.length + transitions.length > 37 || !Array.isArray(terminals)) return false;
+  const ids = nodeIds(nodes);
+  if (!ids || typeof initial !== "string" || !ids.has(initial) || terminals.length > ids.size) return false;
+  const sinks = new Set(ids);
+  const seen = new Set<string>();
+  for (const edge of transitions) {
+    if (!Array.isArray(edge) || edge.length !== 3 || !ids.has(edge[0]) || !ids.has(edge[1]) || !words(edge[2]))
+      return false;
+    const key = edge.join(":"); // Only the last field (condition) can contain a colon.
+    if (seen.has(key)) return false;
+    seen.add(key);
+    sinks.delete(edge[0]);
+  }
+  return terminals.every(id => sinks.delete(id)) && !sinks.size;
 }
 
 // Match whole UTC seconds exactly. Date.parse alone normalizes invalid dates and 24:00.
@@ -177,10 +202,28 @@ function gantt(value: Record<string, unknown>): value is Gantt {
   return dates.length > items.length && Math.max(...dates) - Math.min(...dates) <= 92 * 86400000;
 }
 
+function violin(value: Record<string, unknown>): value is Violin {
+  const { groups, unit } = value;
+  if (Object.keys(value).length !== 7 || typeof unit !== "string" || !/^[A-Za-z0-9%°][A-Za-z0-9%°./-]{0,19}$/.test(unit) ||
+      !Array.isArray(groups) || !groups.length || groups.length > 8) return false;
+  const labels = new Set<string>();
+  for (const group of groups) {
+    if (!record(group) || Object.keys(group).length !== 2 || !words(group.label) || labels.has(group.label) ||
+        !Array.isArray(group.values) || group.values.length > 24) return false;
+    labels.add(group.label);
+    for (const sample of group.values) {
+      if (!reading(sample)) return false;
+    }
+  }
+  return true;
+}
+
 export function readGraph(raw: unknown): Graph | undefined {
   if (!record(raw) || raw.schema !== 2 || !words(raw.caveat) || !words(raw.source)) return;
   if (raw.kind === "small_multiples" && multiples(raw)) return raw;
   if (!words(raw.finding)) return;
+  if (raw.kind === "state" && state(raw)) return raw;
+  if (raw.kind === "violin" && violin(raw)) return raw;
   if (raw.kind === "sequence" && sequence(raw)) return raw;
   if (raw.kind === "gantt" && gantt(raw)) return raw;
   if (raw.kind === "dependency" && dependency(raw)) return raw;
