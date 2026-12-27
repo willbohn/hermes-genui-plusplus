@@ -9,7 +9,11 @@ type Message = Node & { at: string; sender: string; receiver: string } & (
   { type: "call" } | { type: "retry" | "response"; ref: string }
 );
 export type Sequence = Header & { kind: "sequence"; actors: Node[]; events: Message[] };
-export type Graph = Dependency | Sequence;
+export type SmallMultiples = {
+  schema: 2; kind: "small_multiples"; metric: string; comparable: boolean; caveat: string; source: string;
+  schedule: string[]; panels: { service: string; unit: string; values: (number | null)[] }[];
+};
+export type Graph = Dependency | Sequence | SmallMultiples;
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -86,8 +90,32 @@ function dependency(value: Record<string, unknown>): value is Dependency {
   return true;
 }
 
+function measurementID(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9.:-]{0,39}$/.test(value);
+}
+
+// [0, null, 3] is three scheduled slots. Never filter or slide readings past a gap.
+function multiples(raw: Record<string, unknown>): raw is SmallMultiples {
+  const { schedule, panels } = raw;
+  if (Object.keys(raw).length !== 8 || !words(raw.metric) || typeof raw.comparable !== "boolean" ||
+      !Array.isArray(schedule) || schedule.length < 2 || schedule.length > 12 ||
+      !schedule.every(measurementID) || new Set(schedule).size !== schedule.length ||
+      !Array.isArray(panels) || panels.length < 2 || panels.length > 12) return false;
+  const services = new Set<string>();
+  for (const panel of panels) {
+    if (!record(panel) || Object.keys(panel).length !== 3 || !measurementID(panel.service) || services.has(panel.service) ||
+        !measurementID(panel.unit) || panel.unit !== panels[0].unit || !Array.isArray(panel.values) ||
+        panel.values.length !== schedule.length || !panel.values.every(v =>
+          v === null || (typeof v === "number" && Math.abs(v) <= Number.MAX_SAFE_INTEGER))) return false;
+    services.add(panel.service);
+  }
+  return true;
+}
+
 export function readGraph(raw: unknown): Graph | undefined {
-  if (!record(raw) || raw.schema !== 2 || !words(raw.finding) || !words(raw.caveat) || !words(raw.source)) return;
+  if (!record(raw) || raw.schema !== 2 || !words(raw.caveat) || !words(raw.source)) return;
+  if (raw.kind === "small_multiples" && multiples(raw)) return raw;
+  if (!words(raw.finding)) return;
   if (raw.kind === "sequence" && sequence(raw)) return raw;
   if (raw.kind === "dependency" && dependency(raw)) return raw;
 }
