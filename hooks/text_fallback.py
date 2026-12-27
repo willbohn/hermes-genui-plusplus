@@ -4,19 +4,23 @@ Hermes Desktop draws a `::blocks{id="..."}` line as a board. Telegram, Discord, 
 line as it is, so the `transform_llm_output` hook (text_only) swaps each tag for a Markdown version of its board.
 
 Everything here is shown in apps that render Markdown, and the blocks came from a model: control characters are
-stripped, every string is capped, only http(s) URLs survive, and a block that can't be read is skipped, never raised.
+stripped, chat strings are capped, only http(s) URLs survive, and a block that can't be read is skipped, never raised.
 Each type's own text is in blocks/<type>.py (text_<type>), listed in blocks.TYPES; this file walks a board and fits
 the result into one message.
 """
 
 import re
+from collections import Counter
 
 from ..blocks import PAGE_TYPES, TYPES
 from ..blocks.calculator import arithmetic
-from ..blocks.info_text import info_line
+from ..blocks.common import first_of, safe_text
+from ..blocks.info_text import export_details, info_line
 from ..blocks.layout import CONTAINERS, LAYOUT_TYPES
 from ..blocks.steps import text_steps
-from ..core.check import child_lists
+from ..blocks.table import check_table
+from ..core.check import MAX_NESTING, child_lists
+from ..core.info import info_items
 from ..core import drawn, store, surface
 
 __all__ = ["CONTAINERS", "RENDERERS", "arithmetic", "blocks_as_text", "replace_tags", "text_only"]
@@ -32,7 +36,9 @@ RENDERERS = {kind: render for kind, (_, render) in {**TYPES, **PAGE_TYPES}.items
 def _render(block: object, depth: int, labels: dict, full: bool) -> list[str]:
     """One block as text pieces (a container gives one piece per child). Unknown types and includes give none. A steps
     block names the boxes it changes with `labels` from the flow it is for."""
-    if not isinstance(block, dict) or depth > MAX_DEPTH:
+    if depth > (MAX_NESTING if full else MAX_DEPTH):
+        return ["**Incomplete Markdown: nesting limit exceeded. Check the saved JSON.**"] if full else []
+    if not isinstance(block, dict):
         return []
     kind = block.get("type")
     if not isinstance(kind, str):
@@ -41,29 +47,73 @@ def _render(block: object, depth: int, labels: dict, full: bool) -> list[str]:
         _, render = TYPES[kind]
         return render(block, depth, lambda children, deeper: _pieces(children, deeper, labels, full))
     if kind == "table":
+        if full and check_table(block, "table"):
+            return ["**Incomplete Markdown: unreadable table. Check the saved JSON.**"]
         text = RENDERERS[kind](block, full=full)
+    elif full and kind in ("heading", "text"):
+        text = safe_text(block.get("text"), None, inline=kind == "heading")
+        if kind == "heading" and text:
+            text = f"**{text}**"
     elif kind == "steps":
         text = text_steps(block, labels.get(block.get("for")))
     else:
         renderer = RENDERERS.get(kind)
         text = renderer(block) if renderer else ""
+    if full and isinstance(block.get("info"), list):
+        return ([text] if text else []) + _pieces(block["info"], depth + 1, labels, full)
     if text and (details := info_line(block)):  # the block's own details: the line under its text
         text = f"{text}\n{details}"
     return [text] if text else []
 
 
+def _download(block: dict, depth: int, labels: dict) -> list[str]:
+    """Keep details inline where possible. A parent summary can skip items, e.g. list item 13."""
+    inline: Counter[int] = Counter()
+
+    def details(children: list) -> str:
+        inline[id(children)] += 1
+        return "\n\n".join(_pieces(children, depth + 1, labels, True))
+
+    token = export_details.set(details)
+    try:
+        pieces = _render(block, depth, labels, True)
+    finally:
+        export_details.reset(token)
+    if depth > MAX_NESTING:
+        return pieces
+    for path, item in info_items(block):
+        children = item.get("info")
+        if not isinstance(children, list):
+            continue
+        # Count placements, not equal text: two items can share the same list of evidence.
+        if inline[id(children)]:
+            inline[id(children)] -= 1
+            continue
+        extra = _pieces(children, depth + 1, labels, True)
+        if extra:
+            label = first_of(item, "title", "name", "label", "text", "caption", "info_title")
+            pieces.extend([f"{label or safe_text(path)}:", *extra])
+    return pieces
+
+
 def _render_safely(block: object, depth: int, labels: dict, full: bool) -> list[str]:
     try:
-        return _render(block, depth, labels, full)
-    except Exception:  # a malformed block is skipped: the reply must still go out
-        return []
+        if full and isinstance(block, dict):
+            pieces = _download(block, depth, labels)
+        else:
+            pieces = _render(block, depth, labels, full)
+    except Exception:  # a malformed block must not prevent the rest of the reply
+        pieces = ["**Incomplete Markdown: a block could not be read. Check the saved JSON.**"] if full else []
+    if full and isinstance(block, dict):
+        if "pp_source" in block:
+            pieces.insert(0, "**Incomplete report: saved fallback only. The original graph is not included.**")
+        if block.get("truncated") is True or block.get("incomplete") is True:
+            pieces.insert(0, "**Incomplete content: the original is unavailable. Only saved content follows.**")
+    return pieces
 
 
 def _pieces(blocks: list, depth: int, labels: dict, full: bool) -> list[str]:
-    out: list[str] = []
-    for block in blocks:
-        out += _render_safely(block, depth, labels, full)
-    return out
+    return [piece for block in blocks for piece in _render_safely(block, depth, labels, full)]
 
 
 def _flow_labels(blocks: list, depth: int = 0) -> dict[str, dict[str, str]]:

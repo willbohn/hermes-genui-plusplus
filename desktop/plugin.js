@@ -6325,6 +6325,99 @@ function readCalendar(raw, here, depth, readChild) {
 // src/blocks/calendar_add/CalendarAdd.tsx
 import { useContext as useContext24 } from "react";
 
+// src/blocks/table/sort.ts
+var GAP2 = "\u2013";
+function isBlank(cell) {
+  return !cell || cell === GAP2;
+}
+function cellNumber(cell) {
+  const plain2 = cell.replace(/,/g, "").replace(/^−/, "-");
+  const m = /^([-+]?)[^\d\-+]{0,3}([-+]?\d+(?:\.\d+)?)/.exec(plain2);
+  if (!m) return null;
+  const n = Number(m[2]);
+  return m[1] === "-" ? -n : n;
+}
+function sortedOrder(rows, sort) {
+  const order = rows.map((_, i) => i);
+  if (!sort) return order;
+  const sign = sort.direction === "up" ? 1 : -1;
+  return order.sort((a, b) => {
+    const left = rows[a][sort.column] ?? "";
+    const right = rows[b][sort.column] ?? "";
+    if (isBlank(left) || isBlank(right)) return blanksLast(left, right);
+    return sign * compareCells(left, right);
+  });
+}
+function blanksLast(left, right) {
+  const leftBlank = isBlank(left), rightBlank = isBlank(right);
+  if (leftBlank && rightBlank) return 0;
+  if (leftBlank) return 1;
+  return -1;
+}
+function compareCells(left, right) {
+  const a = cellNumber(left);
+  const b = cellNumber(right);
+  if (a !== null && b !== null) return a - b;
+  return left.localeCompare(right, void 0, { numeric: true, sensitivity: "base" });
+}
+function nextSort(sort, column) {
+  if (!sort || sort.column !== column) return { column, direction: "up" };
+  if (sort.direction === "up") return { column, direction: "down" };
+  return null;
+}
+function isNumberColumn(rows, column) {
+  const filled = rows.map((r) => r[column] ?? "").filter((cell) => !isBlank(cell));
+  return filled.length > 0 && filled.every((cell) => cellNumber(cell) !== null);
+}
+
+// src/blocks/table/cells.ts
+function wraps(text, kind = "text") {
+  return (kind === "text" || kind === "link") && text.length > 28;
+}
+function shownCell(cell, column) {
+  if (!cell) return "\u2013";
+  if (cell.value === void 0) return cell.text;
+  if (["number", "currency", "percent", "bar"].includes(column.kind)) return shownAmount(cell.value, column);
+  return cell.text;
+}
+function shownAmount(value, column) {
+  const unit = column.unit ?? (column.kind === "percent" ? "%" : "");
+  const n = Math.abs(value);
+  const digits = n && n < 1e-12 ? String(n) : unit.startsWith("\u20B9") ? formatIndian(n, 12) : formatNumber(n, { digits: 12 });
+  const sign = value < 0 ? "-" : "";
+  if (/^[$₹€£¥]/.test(unit)) return sign + unit[0] + digits + (unit.slice(1) === "Cr" ? " Cr" : unit.slice(1));
+  return sign + digits + (unit && unit !== "%" ? ` ${unit}` : unit);
+}
+function isChangeColumn(rows, column) {
+  if (!isNumberColumn(rows, column) || !rows.some((r) => /^[-+−]/.test(r[column] ?? ""))) return false;
+  const filled = rows.map((r) => (r[column] ?? "").trim()).filter((cell) => !isBlank(cell));
+  const allPercent = filled.every((cell) => cell.endsWith("%"));
+  const allSigned = filled.every((cell) => /^[-+−]/.test(cell) || cellNumber(cell) === 0);
+  return allPercent || allSigned;
+}
+function changeOf(cell) {
+  const n = cellNumber(cell);
+  if (n === null || n === 0) return null;
+  return n > 0 ? "up" : "down";
+}
+function miniBar(value, largest) {
+  const width = largest > 0 ? Math.abs(value) / largest * 50 : 0;
+  return { left: value < 0 ? 50 - width : 50, width };
+}
+var AMOUNT = /^([-+−]?)([$₹€£¥]?)(\d{1,3}(?:,\d{2,3})+|\d+)(\.\d+)?$/;
+function bigNumber(cell) {
+  const m = AMOUNT.exec(cell.trim());
+  if (!m) return null;
+  const [, sign, currency, digits, decimals2 = ""] = m;
+  if (!currency && !digits.includes(",")) return null;
+  const magnitude = Number(digits.replace(/,/g, "") + decimals2);
+  if (magnitude < SHORT_FROM) return null;
+  const v = sign === "-" || sign === "\u2212" ? -magnitude : magnitude;
+  const unit = currency || void 0;
+  const plus = sign === "+" ? "+" : "";
+  return { short: plus + fmt(v, unit), full: plus + fmt(v, unit, { full: true }) };
+}
+
 // src/lib/csv.ts
 function csvCell(value) {
   const safe = isRiskText(value) ? `'${value}` : value;
@@ -6646,11 +6739,21 @@ function tableWords(block) {
       if (numberFamily.has(col.kind) && cell.value !== void 0 && cell.value !== null) return String(cell.value);
       return cell.text;
     }));
+    for (const col of block.columns) {
+      const notes = block.rows.map((row) => {
+        const cell = row.cells[col.id];
+        return cell?.note && cell.note !== shownCell(cell, col) ? cell.note : "";
+      });
+      if (!notes.some(Boolean)) continue;
+      headers.push(`${col.label} note`);
+      rows.forEach((row, i) => row.push(notes[i]));
+    }
     return { headers, rows };
   }
   return { headers: block.columns, rows: block.rows };
 }
 function tableCsvBlob(block) {
+  if (block.incomplete || !block.rows.length) throw new Error("Incomplete CSV");
   const { headers, rows } = tableWords(block);
   return new Blob([`\uFEFF${csvOf(headers, rows)}`], { type: "text/csv;charset=utf-8" });
 }
@@ -7462,99 +7565,6 @@ function LongCell({ text, location, href }) {
 
 // src/blocks/table/StructuredTable.tsx
 import { useContext as useContext29, useMemo as useMemo10, useRef as useRef15, useState as useState22, useSyncExternalStore } from "react";
-
-// src/blocks/table/sort.ts
-var GAP2 = "\u2013";
-function isBlank(cell) {
-  return !cell || cell === GAP2;
-}
-function cellNumber(cell) {
-  const plain2 = cell.replace(/,/g, "").replace(/^−/, "-");
-  const m = /^([-+]?)[^\d\-+]{0,3}([-+]?\d+(?:\.\d+)?)/.exec(plain2);
-  if (!m) return null;
-  const n = Number(m[2]);
-  return m[1] === "-" ? -n : n;
-}
-function sortedOrder(rows, sort) {
-  const order = rows.map((_, i) => i);
-  if (!sort) return order;
-  const sign = sort.direction === "up" ? 1 : -1;
-  return order.sort((a, b) => {
-    const left = rows[a][sort.column] ?? "";
-    const right = rows[b][sort.column] ?? "";
-    if (isBlank(left) || isBlank(right)) return blanksLast(left, right);
-    return sign * compareCells(left, right);
-  });
-}
-function blanksLast(left, right) {
-  const leftBlank = isBlank(left), rightBlank = isBlank(right);
-  if (leftBlank && rightBlank) return 0;
-  if (leftBlank) return 1;
-  return -1;
-}
-function compareCells(left, right) {
-  const a = cellNumber(left);
-  const b = cellNumber(right);
-  if (a !== null && b !== null) return a - b;
-  return left.localeCompare(right, void 0, { numeric: true, sensitivity: "base" });
-}
-function nextSort(sort, column) {
-  if (!sort || sort.column !== column) return { column, direction: "up" };
-  if (sort.direction === "up") return { column, direction: "down" };
-  return null;
-}
-function isNumberColumn(rows, column) {
-  const filled = rows.map((r) => r[column] ?? "").filter((cell) => !isBlank(cell));
-  return filled.length > 0 && filled.every((cell) => cellNumber(cell) !== null);
-}
-
-// src/blocks/table/cells.ts
-function wraps(text, kind = "text") {
-  return (kind === "text" || kind === "link") && text.length > 28;
-}
-function shownCell(cell, column) {
-  if (!cell) return "\u2013";
-  if (cell.value === void 0) return cell.text;
-  if (["number", "currency", "percent", "bar"].includes(column.kind)) return shownAmount(cell.value, column);
-  return cell.text;
-}
-function shownAmount(value, column) {
-  const unit = column.unit ?? (column.kind === "percent" ? "%" : "");
-  const n = Math.abs(value);
-  const digits = n && n < 1e-12 ? String(n) : unit.startsWith("\u20B9") ? formatIndian(n, 12) : formatNumber(n, { digits: 12 });
-  const sign = value < 0 ? "-" : "";
-  if (/^[$₹€£¥]/.test(unit)) return sign + unit[0] + digits + (unit.slice(1) === "Cr" ? " Cr" : unit.slice(1));
-  return sign + digits + (unit && unit !== "%" ? ` ${unit}` : unit);
-}
-function isChangeColumn(rows, column) {
-  if (!isNumberColumn(rows, column) || !rows.some((r) => /^[-+−]/.test(r[column] ?? ""))) return false;
-  const filled = rows.map((r) => (r[column] ?? "").trim()).filter((cell) => !isBlank(cell));
-  const allPercent = filled.every((cell) => cell.endsWith("%"));
-  const allSigned = filled.every((cell) => /^[-+−]/.test(cell) || cellNumber(cell) === 0);
-  return allPercent || allSigned;
-}
-function changeOf(cell) {
-  const n = cellNumber(cell);
-  if (n === null || n === 0) return null;
-  return n > 0 ? "up" : "down";
-}
-function miniBar(value, largest) {
-  const width = largest > 0 ? Math.abs(value) / largest * 50 : 0;
-  return { left: value < 0 ? 50 - width : 50, width };
-}
-var AMOUNT = /^([-+−]?)([$₹€£¥]?)(\d{1,3}(?:,\d{2,3})+|\d+)(\.\d+)?$/;
-function bigNumber(cell) {
-  const m = AMOUNT.exec(cell.trim());
-  if (!m) return null;
-  const [, sign, currency, digits, decimals2 = ""] = m;
-  if (!currency && !digits.includes(",")) return null;
-  const magnitude = Number(digits.replace(/,/g, "") + decimals2);
-  if (magnitude < SHORT_FROM) return null;
-  const v = sign === "-" || sign === "\u2212" ? -magnitude : magnitude;
-  const unit = currency || void 0;
-  const plus = sign === "+" ? "+" : "";
-  return { short: plus + fmt(v, unit), full: plus + fmt(v, unit, { full: true }) };
-}
 
 // src/blocks/table/pick.ts
 function rowHaystack(row, columns) {
@@ -8834,6 +8844,9 @@ var MAX_ROWS = 30;
 function cellString(...values) {
   return values.find((v) => typeof v === "string" && !!v.trim());
 }
+function displayField(...values) {
+  return cellString(...values) ?? cellText(values.find((v) => typeof v === "boolean" || num(v) !== null));
+}
 var KINDS2 = ["text", "number", "currency", "percent", "date", "badge", "link", "bar", "sources"];
 var OPS2 = ["sum", "avg", "min", "max", "count"];
 var TONES = ["accent", "good", "warn", "neutral"];
@@ -8852,8 +8865,8 @@ function safeUrl2(v) {
 function readSources(raw) {
   if (!Array.isArray(raw)) return [];
   const sources = [];
-  for (const item of raw.slice(0, 4)) {
-    const label2 = isObject2(item) ? cellString(item.label, item.name, item.title) : cellString(item);
+  for (const item of raw) {
+    const label2 = isObject2(item) ? displayField(item.label, item.name, item.title) : displayField(item);
     if (!label2) continue;
     const source = { label: label2 };
     const url = safeUrl2(isObject2(item) ? item.url : void 0);
@@ -8885,10 +8898,13 @@ function readStructuredColumns(raw, here) {
   if (Array.isArray(raw) && raw.length > MAX_COLUMNS) here.drop("table keeps 8 columns");
   return columns;
 }
+function cellWords(raw) {
+  return isObject2(raw) ? cellString(raw.text, raw.label, raw.value, raw.number) : cellString(raw);
+}
 function readStructuredCell(raw, column) {
   if (isObject2(raw)) {
     const value = num(raw.value ?? raw.number);
-    const text2 = cellString(raw.text, raw.label, raw.value, raw.number) ?? "";
+    const text2 = displayField(raw.text, raw.label, raw.value, raw.number);
     const cell = { text: text2 };
     if (value !== null) cell.value = value;
     const url = safeUrl2(raw.url ?? raw.href);
@@ -8899,7 +8915,7 @@ function readStructuredCell(raw, column) {
   }
   if (column.kind === "sources") return null;
   if (typeof raw === "number") return { text: String(raw), value: raw };
-  const text = cellString(raw);
+  const text = displayField(raw);
   if (!text) return null;
   return { text };
 }
@@ -8963,12 +8979,19 @@ function readCells(row, columns, labels2, aggregates) {
     if (numeric || aggregates.some((a) => a.column === column.id)) {
       if (!isObject2(nested)) candidates.push({});
       const result = matches.some((m) => m.owners.length > 1) ? gap("conflict") : numericCell(candidates, column);
-      if (numeric && result.gap) {
-        const qualification = isObject2(value) ? cellString(value.text, value.label, value.value, value.number) : cellString(value);
-        cells[column.id] = qualification ? { ...result, qualification } : result;
+      if (numeric) {
+        const notes = /* @__PURE__ */ new Set();
+        for (const item of candidates) {
+          const note = result.gap ? cellWords(item) : isObject2(item) && cellString(item.text, item.label);
+          if (note) notes.add(note);
+        }
+        if (notes.size) result.note = [...notes].join("\n");
+        const qualification = result.gap && cellWords(value);
+        if (qualification) result.qualification = qualification;
+        cells[column.id] = result;
         return;
       }
-      const display = !numeric && result.gap ? readStructuredCell(value, column) : null;
+      const display = result.gap ? readStructuredCell(value, column) : null;
       cells[column.id] = display ? { ...display, value: void 0, gap: result.gap } : result;
     } else {
       const cell = readStructuredCell(value, column);
@@ -9019,12 +9042,14 @@ function readStructuredTable(raw, here, caption2, depth, readChild) {
   if (rawRows.length > MAX_ROWS) here.drop("table keeps 30 rows");
   if (!rows.length) return here.drop("table needs at least one row");
   const page = num(raw.page);
+  const incomplete = rawRows.length !== rows.length || raw.columns.length !== columns.length || raw.truncated === true || raw.incomplete === true;
   return clean({
     type: "table",
     caption: caption2,
     structured: true,
     columns,
     rows,
+    incomplete: incomplete ? true : void 0,
     filterable: raw.filterable === true,
     interactive: raw.interactive === true,
     path: raw.interactive === true ? here.path : void 0,
@@ -9049,41 +9074,64 @@ function readTable(raw, here, depth = 0, readChild) {
     }
   }
   if (!columns.length) return here.drop("table needs columns");
+  const columnCount = columns.length;
   columns = keepFirst(columns, MAX_COLUMNS, here.at("columns"), "columns");
   const rows = [];
+  let ambiguous = false;
   rowsToRead.forEach((row, i) => {
-    const cells = readRow(row, columns, here.at("rows").at(i));
-    if (cells) rows.push(cells);
+    const result = readRow(row, columns, here.at("rows").at(i));
+    if (!result) return;
+    rows.push(result.cells);
+    ambiguous ||= result.ambiguous;
   });
   if (!rows.length) here.drop("table has no rows");
   const kept = keepFirst(rows, MAX_ROWS, here.at("rows"), "rows");
   const highlight = readHighlight(raw.highlight, columns, kept, here.at("highlight"));
-  return clean({ type: "table", columns, rows: kept, highlight, caption: caption2 });
+  const incomplete = ambiguous || rowsToRead.length !== kept.length || columnCount !== columns.length || raw.truncated === true || raw.incomplete === true;
+  return clean({
+    type: "table",
+    columns,
+    rows: kept,
+    highlight,
+    caption: caption2,
+    incomplete: incomplete && kept.length ? true : void 0
+  });
 }
 function readColumns(list) {
   if (!list) return [];
   return list.map((c) => {
     if (c && typeof c === "object") return firstText([c.label, c.name, c.title], 40) ?? "";
-    return textOrNumber(c, 40) ?? "";
+    return typeof c === "string" ? c : textOrNumber(c, Infinity) ?? "";
   });
 }
 function readRow(row, columns, here) {
   let cells;
+  let ambiguous = false;
   if (Array.isArray(row)) {
     cells = row;
-  } else if (row && typeof row === "object") {
-    cells = cellsByColumnName(row, columns);
+  } else if (isObject2(row)) {
+    const resolved = new Map(Object.entries(row));
+    const counts = /* @__PURE__ */ new Map();
+    for (const key of Object.keys(row)) {
+      const lower = key.toLowerCase();
+      counts.set(lower, (counts.get(lower) ?? 0) + 1);
+    }
+    for (const key of Object.keys(row)) {
+      if (columns.includes(key)) continue;
+      const lower = key.toLowerCase();
+      const matches = columns.filter((name) => name.toLowerCase() === lower);
+      if (!matches.length) continue;
+      if (matches.length === 1 && counts.get(lower) === 1) resolved.set(matches[0], row[key]);
+      else ambiguous = true;
+    }
+    cells = columns.map((name) => resolved.get(name));
   } else {
     return here.drop("row is not a list of cells");
   }
   if (cells.length > columns.length) return here.drop(`row has ${cells.length} cells, table has ${columns.length} columns`);
   const out = cells.map(cellText);
   while (out.length < columns.length) out.push("");
-  return out;
-}
-function cellsByColumnName(row, columns) {
-  const byLowerName = new Map(Object.entries(row).map(([k, v]) => [k.toLowerCase(), v]));
-  return columns.map((c) => byLowerName.get(c.toLowerCase()));
+  return { cells: out, ambiguous };
 }
 function cellText(v) {
   if (v === null) return "\u2013";
@@ -14649,6 +14697,14 @@ function cornerOf(block, tag) {
   left = maxLeft >= minLeft ? Math.min(Math.max(left, minLeft), maxLeft) : minLeft;
   return { left: Math.max(left, 0), top: Math.max(top, 0) };
 }
+function partialSnapshot(value) {
+  if (Array.isArray(value)) return value.some(partialSnapshot);
+  if (!value || typeof value !== "object") return false;
+  if ("type" in value || "blocks" in value) {
+    if ("pp_source" in value || "truncated" in value && value.truncated === true || "incomplete" in value && value.incomplete === true) return true;
+  }
+  return Object.values(value).some(partialSnapshot);
+}
 function useExportChrome(args) {
   const { blocks, stored: stored3, boardId: boardId2, drawnVersion, getBoard, getHost } = args;
   const actions = useContext45(BlockActions);
@@ -14812,11 +14868,11 @@ function useExportChrome(args) {
   async function runBlock(c) {
     if (pendingRef.current) return;
     setSaid(null);
-    if (c.block.type === "table") {
-      saveBlob(tableCsvBlob(c.block), `${fileBase(c.block.caption, "table")}.csv`);
-      return;
-    }
     try {
+      if (c.block.type === "table") {
+        saveBlob(tableCsvBlob(c.block), `${fileBase(c.block.caption, "table")}.csv`);
+        return;
+      }
       const filename = `${chartFileBase(c.root)}.png`;
       const blob = await chartPng(c.root, { spec: c.block.spec });
       if (blob) saveBlob(blob, filename);
@@ -14835,8 +14891,8 @@ function useExportChrome(args) {
       setOpen(false);
       menuButtonRef.current?.focus();
     };
-    const fail2 = () => {
-      if (isCurrent()) setFailed("Nothing was exported.");
+    const fail2 = (message = "Nothing was exported.") => {
+      if (isCurrent()) setFailed(message);
     };
     if (kind === "markdown") {
       if (!boardId2 || !actions.rest || drawnVersion === null) {
@@ -14850,6 +14906,10 @@ function useExportChrome(args) {
           fail2();
           return;
         }
+        if (!text.trim() || answer && typeof answer === "object" && "error" in answer) {
+          fail2("Incomplete Markdown response. Nothing was exported.");
+          return;
+        }
         saveBlob(new Blob([markdownFile(text)], { type: "text/markdown;charset=utf-8" }), `${base}.md`);
         done();
       } catch {
@@ -14861,8 +14921,12 @@ function useExportChrome(args) {
       fail2();
       return;
     }
-    saveBlob(new Blob([jsonFile(stored3)], { type: "application/json" }), `${base}.json`);
-    done();
+    try {
+      saveBlob(new Blob([jsonFile(stored3)], { type: "application/json" }), `${base}.json`);
+      done();
+    } catch {
+      fail2();
+    }
   }
   const bind = {
     onPointerMove: (e) => light(e),
@@ -14895,6 +14959,8 @@ function useExportChrome(args) {
     const to = e.relatedTarget;
     if (!to || !(menuRef.current?.contains(to) || menuButtonRef.current?.contains(to))) setOpen(false);
   };
+  const version2 = drawnVersion === null ? "version unknown" : `v${drawnVersion}`;
+  const csvScope = (block) => block.type !== "table" ? void 0 : block.incomplete || !block.rows.length ? `Incomplete CSV \xB7 ${version2}` : args.projectionOnly ? `CSV \xB7 Snapshot only \xB7 ${version2}` : `CSV \xB7 All ${block.rows.length} rows \xB7 ${version2}`;
   const popover = open && /* @__PURE__ */ jsxs83(
     "div",
     {
@@ -14907,6 +14973,13 @@ function useExportChrome(args) {
       children: [
         /* @__PURE__ */ jsx93("button", { type: "button", role: "menuitem", onClick: () => void runBoard("markdown"), children: "Markdown" }),
         /* @__PURE__ */ jsx93("button", { type: "button", role: "menuitem", onClick: () => void runBoard("json"), children: "JSON" }),
+        /* @__PURE__ */ jsxs83("div", { className: "hb-export-scope", children: [
+          "Board ",
+          version2,
+          " \xB7 ",
+          args.projectionOnly || stored3 == null || partialSnapshot(stored3) || drawnVersion === null ? "Incomplete: snapshot only. Original unavailable here." : partialSnapshot(blocks) ? "Incomplete table. Check the saved JSON." : "All saved rows. Filters do not apply."
+        ] }),
+        failed && /* @__PURE__ */ jsx93("div", { className: "hb-export-scope", children: "Check the saved version or try again." }),
         failed && /* @__PURE__ */ jsx93("div", { className: "hb-export-failed", role: "status", "aria-live": "polite", children: failed })
       ]
     }
@@ -14921,6 +14994,8 @@ function useExportChrome(args) {
         disabled: pending,
         "aria-disabled": pending,
         style: { left: `${c.left}px`, top: `${c.top}px` },
+        title: csvScope(c.block),
+        "aria-description": csvScope(c.block),
         "aria-label": `Export ${c.kind === "table" ? "table" : "chart"}${c.name ? ` \u201C${c.name}\u201D` : ""} as ${c.kind === "table" ? "CSV" : "PNG"}`,
         onClick: () => void runBlock(c),
         children: /* @__PURE__ */ jsx93(IconDownload, {})
@@ -14933,8 +15008,8 @@ function useExportChrome(args) {
         className: "hb-export-said",
         role: "status",
         "aria-live": "polite",
-        style: { left: `${said.left}px`, top: `${said.top + EXPORT_BTN + 4}px` },
-        children: "No picture could be exported."
+        style: { right: "6px", top: `${said.top + EXPORT_BTN + 4}px` },
+        children: said?.block.type === "table" ? "Incomplete CSV. Nothing was exported. Check the JSON." : "No picture could be exported."
       }
     )
   ] });
@@ -15056,6 +15131,7 @@ function BlockTag({ id, streaming, load }) {
             blocks,
             graph,
             stored: envelope,
+            projectionOnly: !isEnvelopeCarrying(data),
             version: committedVersion(data, boardVersion, viewing),
             align: boardAlign,
             textAlign: boardTextAlign,
@@ -15132,6 +15208,7 @@ function BlockTag({ id, streaming, load }) {
   const chrome = useExportChrome({
     blocks: state2.kind === "drawn" ? state2.blocks : NO_BLOCKS,
     stored: state2.kind === "drawn" ? state2.stored : null,
+    projectionOnly: state2.kind !== "drawn" || state2.projectionOnly,
     boardId: id,
     drawnVersion: state2.kind === "drawn" ? state2.version : null,
     getBoard: () => tagRef.current?.querySelector(".hb-blocks") ?? null,
@@ -16988,9 +17065,9 @@ var blockTag_default = `/* The block tag's own states */
 .hb-export-menu > button:hover, .hb-export-menu > button:focus-visible {
   background: color-mix(in srgb, var(--foreground, #1f2328) 7%, transparent);
 }
-.hb-export-failed {
+.hb-export-scope, .hb-export-failed {
   padding: 4px 10px 6px;
-  color: var(--ui-text-tertiary, #6b7280);
+  color: var(--foreground, #1f2328);
   font-size: calc(12 * var(--hb-px, 1px));
   white-space: normal;
   overflow-wrap: anywhere;
@@ -17012,6 +17089,21 @@ var blockTag_default = `/* The block tag's own states */
   opacity: 0;              /* invisible at rest, never in the pointer's way \u2014 and still in the tab order */
   pointer-events: none;
 }
+.hb-export-btn[title]:focus-visible::after, .hb-export-btn[title]:hover::after {
+  content: attr(title);
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: max-content;
+  max-width: 145px;
+  padding: 4px;
+  border-radius: 6px;
+  background: var(--background, #fff);
+  color: var(--foreground, #1f2328);
+  font-size: calc(12 * var(--hb-px, 1px));
+  white-space: normal;
+  pointer-events: none;
+}
 .hb-export-btn.lit, .hb-export-btn:hover, .hb-export-btn:focus-visible {
   opacity: 1;
   pointer-events: auto;
@@ -17024,7 +17116,7 @@ var blockTag_default = `/* The block tag's own states */
   padding: 4px 8px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--background, #ffffff) 90%, transparent);
-  color: var(--ui-text-tertiary, #6b7280);
+  color: var(--foreground, #1f2328);
   font-size: calc(12 * var(--hb-px, 1px));
   white-space: normal;
   overflow-wrap: anywhere;

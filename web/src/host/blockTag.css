@@ -238,9 +238,9 @@
 .hb-export-menu > button:hover, .hb-export-menu > button:focus-visible {
   background: color-mix(in srgb, var(--foreground, #1f2328) 7%, transparent);
 }
-.hb-export-failed {
+.hb-export-scope, .hb-export-failed {
   padding: 4px 10px 6px;
-  color: var(--ui-text-tertiary, #6b7280);
+  color: var(--foreground, #1f2328);
   font-size: calc(12 * var(--hb-px, 1px));
   white-space: normal;
   overflow-wrap: anywhere;
@@ -262,6 +262,21 @@
   opacity: 0;              /* invisible at rest, never in the pointer's way — and still in the tab order */
   pointer-events: none;
 }
+.hb-export-btn[title]:focus-visible::after, .hb-export-btn[title]:hover::after {
+  content: attr(title);
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: max-content;
+  max-width: 145px;
+  padding: 4px;
+  border-radius: 6px;
+  background: var(--background, #fff);
+  color: var(--foreground, #1f2328);
+  font-size: calc(12 * var(--hb-px, 1px));
+  white-space: normal;
+  pointer-events: none;
+}
 .hb-export-btn.lit, .hb-export-btn:hover, .hb-export-btn:focus-visible {
   opacity: 1;
   pointer-events: auto;
@@ -274,7 +289,7 @@
   padding: 4px 8px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--background, #ffffff) 90%, transparent);
-  color: var(--ui-text-tertiary, #6b7280);
+  color: var(--foreground, #1f2328);
   font-size: calc(12 * var(--hb-px, 1px));
   white-space: normal;
   overflow-wrap: anywhere;

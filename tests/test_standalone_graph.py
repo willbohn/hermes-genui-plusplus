@@ -17,6 +17,7 @@ from test_standalone_navigation import policy_meta, restricted_policy
 load_plugin_package()
 reports = importlib.import_module("hermes_genui.core.dependency_report")
 cases = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())
+GRAPH_WARNING = "**Incomplete report: saved fallback only. The original graph is not included.**"
 
 
 @pytest.mark.parametrize("case", ["valid", "malformed", "unknown"])
@@ -45,9 +46,11 @@ def test_graph_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
         native = http.get(url).json()
         standalone = http.get(url + "/page").text
         markdown = http.get(url + "/markdown").json()["markdown"]
+        pinned = http.get(url + "/markdown?version=1").json()["markdown"]
     data = json.loads(standalone.split('id="hb-standalone-data" type="application/json">')[1].split('</script>')[0])
     assert native["stored"] == stored and native["blocks"] == data["blocks"] == stored["blocks"]
-    assert markdown == "\n\n".join(cases["fallback"])
+    # Even when the board can read the separate graph, neither Markdown file embeds it.
+    assert pinned == markdown == "\n\n".join([GRAPH_WARNING, *cases["fallback"]])
     for response in (native, data):
         if case == "valid":
             assert response["pp_graph"] == cases[case]
@@ -101,7 +104,9 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         url = f"/blocks/{addr}"
         native = http.get(url).json()
         page_html = http.get(url + "/page").text
-        assert http.get(url + "/markdown").json()["markdown"] == "\n\n".join(expected)
+        expected_markdown = "\n\n".join([GRAPH_WARNING, *expected])
+        assert http.get(url + "/markdown").json()["markdown"] == expected_markdown
+        assert http.get(url + "/markdown?version=1").json()["markdown"] == expected_markdown
     data = json.loads(page_html.split('id="hb-standalone-data" type="application/json">')[1].split('</script>')[0])
     assert native["pp_graph"] == data["pp_graph"] == graph
     assert native["blocks"] == data["blocks"]

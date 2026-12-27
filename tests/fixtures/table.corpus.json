@@ -61,6 +61,8 @@
       "unreadable", "unreadable", "unreadable", "unreadable", "unreadable", "unreadable", "unreadable",
       "unreadable", "unreadable", "unreadable", "unreadable", "unreadable", "unreadable"
     ],
+    "notes": ["", "", "", "", "", "", "unknown", "", "", "1,2", "$10", "10%", "1e2", "NaN", "Infinity",
+              "9007199254740992", "100", "", ""],
     "all": {"status": "subtotal", "omitted": 17, "count": 2, "sum": 1200, "avg": 600, "min": 0, "max": 1200}
   },
   {
@@ -72,6 +74,7 @@
       "aggregates": [{"column": "spend", "op": "sum"}]
     },
     "cells": ["null", "missing", "unreadable"],
+    "notes": ["", "", "n/a"],
     "all": {"status": "withheld", "omitted": 3, "count": 0, "sum": null, "avg": null, "min": null, "max": null}
   },
   {
@@ -87,6 +90,7 @@
       "aggregates": [{"column": "spend", "op": "sum"}]
     },
     "cells": [1200, "conflict", "conflict", "conflict", "conflict", "conflict", "conflict"],
+    "notes": ["", "", "", "", "?", "", ""],
     "all": {"status": "withheld", "omitted": 6, "count": 1, "sum": null, "avg": null, "min": null, "max": null}
   },
   {

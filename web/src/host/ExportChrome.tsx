@@ -2,8 +2,7 @@
 // composer. PNG, CSV and JSON are fully LOCAL acts: the board's stored envelope arrived with the board itself
 // and has sat in this page's memory since (JSON is that envelope), and a table's CSV and a chart's PNG never
 // needed the door at all. Markdown is the one act that ASKS the door — exactly once, at the single text writer
-// (GET /blocks/{id}/markdown?version=N, host hooks/text_fallback.py) — so the file always says precisely what
-// the chat text says, and there is no second serializer to keep in step. The ask is ALWAYS versioned, pinned
+// (GET /blocks/{id}/markdown?version=N, host hooks/text_fallback.py), without chat preview limits. It is pinned
 // to the version the current drawing committed with: the file says the board ON SCREEN, never whatever the
 // address happens to be on at click time (round 4's binding); a drawing that names no version is refused.
 // Two controls:
@@ -27,7 +26,6 @@ import type { PointerEvent as ReactPointerEvent, FocusEvent as ReactFocusEvent,
   KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Block } from "../registry";
 import type { ChartSpec } from "../blocks/chart/chartData";
-import type { TableBlock } from "../blocks/table/read";
 import { chartFileBase, chartPng, fileBase, jsonFile, markdownFile, saveBlob, tableCsvBlob } from "../lib/export";
 import { BlockActions } from "./actions";
 import { getSlotStatus, setSlotStatus, settleSlots, type SlotDraw } from "../core/slotDraw";
@@ -91,8 +89,21 @@ export function cornerOf(block: Box, tag: Box): { left: number; top: number } {
   return { left: Math.max(left, 0), top: Math.max(top, 0) };
 }
 
+// Check the saved tree, not just mounted corners. Never infer missing data from a literal ellipsis.
+function partialSnapshot(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(partialSnapshot);
+  if (!value || typeof value !== "object") return false;
+  // Details can belong to a block, an item (including a structured row), or a chart point.
+  // Don't interpret a data column named "incomplete" as a block marker.
+  if ("type" in value || "blocks" in value) {
+    if ("pp_source" in value || ("truncated" in value && value.truncated === true)
+      || ("incomplete" in value && value.incomplete === true)) return true;
+  }
+  return Object.values(value).some(partialSnapshot);
+}
+
 export function useExportChrome(args: {
-  blocks: Block[]; stored: unknown;
+  blocks: Block[]; stored: unknown; projectionOnly: boolean;
   boardId: string | undefined; drawnVersion: number | null;
   getBoard: () => HTMLElement | null; getHost: () => HTMLElement | null;
 }): ExportChrome {
@@ -103,7 +114,7 @@ export function useExportChrome(args: {
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
   const [lit, setLit] = useState<number | null>(null);   // which corner the pointer asked to see
-  const [said, setSaid] = useState<Candidate | null>(null); // which block's PNG the browser could not paint
+  const [said, setSaid] = useState<Candidate | null>(null); // which corner failed
   const [open, setOpen] = useState(false);
   const menuEpoch = useRef(0);
   const [failed, setFailed] = useState<string | null>(null);
@@ -309,17 +320,17 @@ export function useExportChrome(args: {
   async function runBlock(c: Candidate): Promise<void> {
     if (pendingRef.current) return;
     setSaid(null);   // a retry clears the old word before anything else can answer
-    if (c.block.type === "table") {
-      saveBlob(tableCsvBlob(c.block as TableBlock), `${fileBase((c.block as { caption?: string }).caption, "table")}.csv`);
-      return;
-    }
     try {
+      if (c.block.type === "table") {
+        saveBlob(tableCsvBlob(c.block), `${fileBase(c.block.caption, "table")}.csv`);
+        return;
+      }
       const filename = `${chartFileBase(c.root)}.png`;
       const blob = await chartPng(c.root, { spec: (c.block as { spec: ChartSpec }).spec });
       if (blob) saveBlob(blob, filename);
       else setSaid(c);  // no 2D here: the word is the truth, no download is a lie
     } catch {
-      setSaid(c);       // a raster that REJECTED failed the very same act as one that returned nothing
+      setSaid(c);
     }
   }
 
@@ -339,8 +350,8 @@ export function useExportChrome(args: {
       setOpen(false);
       menuButtonRef.current?.focus();
     };
-    const fail = () => {
-      if (isCurrent()) setFailed("Nothing was exported.");
+    const fail = (message = "Nothing was exported.") => {
+      if (isCurrent()) setFailed(message);
     };
     if (kind === "markdown") {
       if (!boardId || !actions.rest || drawnVersion === null) {
@@ -354,6 +365,10 @@ export function useExportChrome(args: {
           fail();  // an answer that does not carry the words writes no file
           return;
         }
+        if (!text.trim() || (answer && typeof answer === "object" && "error" in answer)) {
+          fail("Incomplete Markdown response. Nothing was exported.");
+          return;
+        }
         saveBlob(new Blob([markdownFile(text)], { type: "text/markdown;charset=utf-8" }), `${base}.md`);
         done();
       } catch {
@@ -365,8 +380,12 @@ export function useExportChrome(args: {
       fail();
       return;
     }
-    saveBlob(new Blob([jsonFile(stored)], { type: "application/json" }), `${base}.json`);
-    done();
+    try {
+      saveBlob(new Blob([jsonFile(stored)], { type: "application/json" }), `${base}.json`);
+      done();
+    } catch {
+      fail();
+    }
   }
 
   const bind: ExportBind = {
@@ -391,11 +410,20 @@ export function useExportChrome(args: {
     const to = e.relatedTarget as Element | null;
     if (!to || !(menuRef.current?.contains(to) || menuButtonRef.current?.contains(to))) setOpen(false);
   };
+  const version = drawnVersion === null ? "version unknown" : `v${drawnVersion}`;
+  const csvScope = (block: Block) => block.type !== "table" ? undefined
+    : block.incomplete || !block.rows.length ? `Incomplete CSV · ${version}`
+    : args.projectionOnly ? `CSV · Snapshot only · ${version}`
+    : `CSV · All ${block.rows.length} rows · ${version}`;
   const popover = open && (
     <div ref={menuRef} className="hb-export-menu" role="menu" aria-label="Export the whole board"
       onKeyDown={menuKeys} onBlur={blurAway}>
       <button type="button" role="menuitem" onClick={() => void runBoard("markdown")}>Markdown</button>
       <button type="button" role="menuitem" onClick={() => void runBoard("json")}>JSON</button>
+      <div className="hb-export-scope">Board {version} · {args.projectionOnly || stored == null || partialSnapshot(stored) || drawnVersion === null
+        ? "Incomplete: snapshot only. Original unavailable here."
+        : partialSnapshot(blocks) ? "Incomplete table. Check the saved JSON." : "All saved rows. Filters do not apply."}</div>
+      {failed && <div className="hb-export-scope">Check the saved version or try again.</div>}
       {failed && <div className="hb-export-failed" role="status" aria-live="polite">{failed}</div>}
     </div>
   );
@@ -408,6 +436,7 @@ export function useExportChrome(args: {
           className={i === lit ? "hb-export-btn lit" : "hb-export-btn"}
           disabled={pending} aria-disabled={pending}
           style={{ left: `${c.left}px`, top: `${c.top}px` }}
+          title={csvScope(c.block)} aria-description={csvScope(c.block)}
           aria-label={`Export ${c.kind === "table" ? "table" : "chart"}${c.name ? ` “${c.name}”` : ""} as ${c.kind === "table" ? "CSV" : "PNG"}`}
           onClick={() => void runBlock(c)}>
           <IconDownload />
@@ -415,8 +444,8 @@ export function useExportChrome(args: {
       ))}
       {saidAt >= 0 && (
         <span className="hb-export-said" role="status" aria-live="polite"
-          style={{ left: `${said!.left}px`, top: `${said!.top + EXPORT_BTN + 4}px` }}>
-          No picture could be exported.
+          style={{ right: "6px", top: `${said!.top + EXPORT_BTN + 4}px` }}>
+          {said?.block.type === "table" ? "Incomplete CSV. Nothing was exported. Check the JSON." : "No picture could be exported."}
         </span>
       )}
     </div>

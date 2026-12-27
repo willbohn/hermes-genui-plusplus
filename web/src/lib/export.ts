@@ -1,12 +1,11 @@
 // The host's export acts — the whole of enhancement #6, in browser primitives only: NO new dependency, NO model
 // round-trip, and NO network at the moment of export except the board's one Markdown ask (GET /blocks/<id>/
-// markdown — the host's ONE text writer, so the file says exactly what the chat text says and there is no
+// markdown — the host's ONE text writer, without chat preview limits, so there is no
 // second serializer to keep in step). A board's stored envelope already sits in the page's memory (it is what
 // the board was drawn from), and a table's CSV and a chart's PNG never left the browser.
 //  · csvBlob: the table's own data, RFC 4180, with a UTF-8 BOM so Excel reads it like the viewer does. Text
 //    that a spreadsheet could ACT on (a cell leading with = + - @, a tab or a CR) is neutralized with a
-//    leading apostrophe — the convention the major readers show as text, not formula — while words that are
-//    plain numbers ("-42") travel bare, exactly as the board said them.
+//    leading apostrophe, including signed numbers.
 //  · chartPng: a chart with a picture (the hand-drawn SVG of Chart.tsx/PieChart.tsx) is serialized as it is, with
 //    every element's computed paint inlined. The horizontal-bar kind draws DOM instead (HBarChart.tsx) — so its
 //    picture is REBUILT BY MEASURING that drawing: every bar, zero line and word at the rect the browser laid
@@ -17,6 +16,7 @@
 //    must stand on its own. The words above the picture are the figure's own: title, headline, legend, the
 //    caveat (a projection note must not vanish from the file it qualifies), and the source line.
 //  · saveBlob: bytes to a named host download. Nothing here sends a word to the composer.
+import { shownCell } from "../blocks/table/cells";
 import { csvOf } from "./csv";
 import type { ChartSpec } from "../blocks/chart/chartData";
 import type { StructuredTable, TableBlock } from "../blocks/table/read";
@@ -426,6 +426,16 @@ function tableWords(block: TableBlock): { headers: string[]; rows: string[][] } 
       if (numberFamily.has(col.kind) && cell.value !== undefined && cell.value !== null) return String(cell.value);
       return cell.text;
     }));
+    // Keep the original data columns stable. Only append notes distinct from the formatted amount.
+    for (const col of block.columns) {
+      const notes = block.rows.map(row => {
+        const cell = row.cells[col.id];
+        return cell?.note && cell.note !== shownCell(cell, col) ? cell.note : "";
+      });
+      if (!notes.some(Boolean)) continue;
+      headers.push(`${col.label} note`);
+      rows.forEach((row, i) => row.push(notes[i]));
+    }
     return { headers, rows };
   }
   return { headers: block.columns, rows: block.rows };  // legacy: the stored words verbatim
@@ -434,6 +444,7 @@ function tableWords(block: TableBlock): { headers: string[]; rows: string[][] } 
 /** A table as a CSV file body: exactly the stored headers and rows, RFC 4180, behind the UTF-8 BOM. Cells that
  *  a spreadsheet could mistake for a formula are neutralized by the writer (csv.ts), numbers included. */
 export function tableCsvBlob(block: TableBlock): Blob {
+  if (block.incomplete || !block.rows.length) throw new Error("Incomplete CSV");
   const { headers, rows } = tableWords(block);
   return new Blob([`\uFEFF${csvOf(headers, rows)}`], { type: "text/csv;charset=utf-8" });
 }

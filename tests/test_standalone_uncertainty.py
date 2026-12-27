@@ -32,7 +32,10 @@ def test_frost_forecast(renderer: str, tmp_path: Path, monkeypatch: pytest.Monke
         url = f"/blocks/{addr}"
         native = http.get(url).json()
         html = http.get(url + "/page").text
-        assert http.get(url + "/markdown").json()["markdown"] == "\n\n".join(cases["fallback"])
+        warning = "**Incomplete report: saved fallback only. The original graph is not included.**"
+        expected = "\n\n".join([warning, *cases["fallback"]])
+        assert http.get(url + "/markdown").json()["markdown"] == expected
+        assert http.get(url + "/markdown?version=1").json()["markdown"] == expected
     data = json.loads(html.split('id="hb-standalone-data" type="application/json">')[1].split('</script>')[0])
     assert native["pp_graph"] == data["pp_graph"] == cases["valid"]
     payload = data if renderer == (ROOT / "core/assets/standalone.js").read_text(encoding="utf-8") else native

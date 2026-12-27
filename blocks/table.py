@@ -5,7 +5,7 @@ from collections import Counter
 from decimal import Decimal
 from typing import Literal
 
-from .common import cell_value, md_table, safe_text, table_cell
+from .common import CONTROL, MAX_STRING, has_text, md_escape, md_table, safe_text, table_cell
 from .info_text import info_words
 
 MAX_TABLE_ROWS = 12
@@ -137,10 +137,25 @@ def _resolve(candidates: list[object], *, malformed: bool) -> Amount:
     return amounts.pop() if len(amounts) == 1 else "conflict"
 
 
-def _display(value: Amount, column: dict) -> str:
+def _cell(value: object, full: bool) -> str:
+    """Keep one physical line per record without flattening whitespace or interpreting cell markup."""
+    if not full:
+        return table_cell(value)
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if isinstance(value, float) and Decimal(str(value)).is_finite():
+        return str(value)
+    if not isinstance(value, str):
+        return table_cell(value)
+    text = md_escape(value).replace("&", "&amp;").replace("|", "\\|")
+    text = re.sub(r"([*`~_])", r"\\\1", text)
+    return CONTROL.sub("", text.replace("\r", "&#13;").replace("\n", "&#10;").replace("\t", "&#9;"))
+
+
+def _display(value: Amount, column: dict, full: bool) -> str:
     if isinstance(value, str):
         return value
-    unit = table_cell(column.get("unit"))
+    unit = _cell(column.get("unit"), full)
     digits = f"{value.copy_abs():,.12f}".rstrip("0").rstrip(".")
     if value and digits == "0":
         digits = str(value.copy_abs().normalize())
@@ -153,7 +168,16 @@ def _display(value: Amount, column: dict) -> str:
     return f"{sign}{digits}" + (unit if unit in ("", "%") else f" {unit}")
 
 
-def _text_cell(row: dict, column: dict, candidates: list[object]) -> str:
+def _cell_field(cell: dict, *keys: str) -> object:
+    """Match the board's first nonblank string without trimming it. Keep 0 and False as fallbacks."""
+    values = [cell.get(k) for k in keys]
+    for value in values:
+        if has_text(value):
+            return value
+    return next((v for v in values if isinstance(v, int | float)), None)
+
+
+def _text_cell(row: dict, column: dict, candidates: list[object], full: bool) -> str:
     cell = next((v for v in candidates if v is not None), None)
     if column.get("kind") == "sources":
         metadata = row.get("sources")
@@ -164,19 +188,35 @@ def _text_cell(row: dict, column: dict, candidates: list[object]) -> str:
             if isinstance(value, list) and value is metadata:
                 continue  # A column named sources can match the row's own list.
             sources.extend(value if isinstance(value, list) else [value])
-        labels = (table_cell(s.get("label") or s.get("name") or s.get("title") if isinstance(s, dict) else s)
+        labels = (_cell(_cell_field(s, "label", "name", "title") if isinstance(s, dict) else s, full)
                   for s in sources)
         return ", ".join(label for label in labels if label)
     if isinstance(cell, dict):
-        cell = next((cell[k] for k in ("text", "label", "value", "number") if cell.get(k) is not None), None)
-    return table_cell(cell)
+        cell = _cell_field(cell, "text", "label", "value", "number")
+    return _cell(cell, full)
 
 
-def _footer(column: dict, cells: list[Amount], aggregate: dict) -> str:
+def _with_notes(shown: str, candidates: list[object], *, gap: bool) -> str:
+    """Match Expand/Copy for gaps. A readable amount only needs its explicit annotation."""
+    keys = ("text", "label", "value", "number") if gap else ("text", "label")
+    words = [shown]
+    for item in candidates:
+        if isinstance(item, dict):
+            text = next((item[k] for k in keys if has_text(item.get(k))), None)
+        elif gap:
+            text = item
+        else:
+            continue
+        if has_text(text) and (note := _cell(text, full=True)):
+            words.append(note)
+    return " · ".join(dict.fromkeys(words))
+
+
+def _footer(column: dict, cells: list[Amount], aggregate: dict, full: bool) -> str:
     op = aggregate["op"]
     values = [v for v in cells if isinstance(v, Decimal)]
     gaps = Counter(v for v in cells if isinstance(v, str))
-    name = table_cell(column.get("label") or column["id"])
+    name = _cell(column.get("label") or column["id"], full)
     label = AGGREGATE_OPS[op]
     scope = "All rows"
     if gaps:
@@ -185,7 +225,7 @@ def _footer(column: dict, cells: list[Amount], aggregate: dict) -> str:
         status = "Withheld" if not values or "conflict" in gaps else "Subtotal"
         label = status if op == "sum" else f"{status} · {label}"
     else:
-        custom = safe_text(aggregate.get("label"), 40)
+        custom = safe_text(aggregate.get("label"), None if full else 40)
         if custom and custom not in (name, label):
             label = f"{custom} · {label}"
     if op == "count":
@@ -193,7 +233,7 @@ def _footer(column: dict, cells: list[Amount], aggregate: dict) -> str:
     elif values and "conflict" not in gaps:
         total = sum(values, Decimal(0))
         value = {"sum": total, "avg": total / len(values), "min": min(values), "max": max(values)}[op]
-        label += f": {_display(value, column)}"
+        label += f": {_display(value, column, full)}"
     elif op == "sum":
         label += " · Sum"
     return f"_{name} · {label} ({scope})_"
@@ -236,31 +276,35 @@ def text_structured(block: dict, *, full: bool = False) -> str:
                 amount = "conflict" if cid in conflicts else _resolve(candidates[cid], malformed=malformed)
                 amounts[cid].append(amount)
                 if numeric:
-                    line.append(_display(amount, column))
+                    shown = _display(amount, column, full)
+                    if full:
+                        shown = _with_notes(shown, candidates[cid], gap=isinstance(amount, str))
+                    line.append(shown)
                     continue
-            line.append(_text_cell(row, column, candidates[cid]))
+            line.append(_text_cell(row, column, candidates[cid], full))
         cells.append(line)
-    names = [table_cell(c.get("label") or c.get("id")) for c in columns]
-    caption = safe_text(block.get("caption") or block.get("title"))
+    names = [_cell(c.get("label") or c.get("id"), full) for c in columns]
+    caption = safe_text(block.get("caption") or block.get("title"), None if full else MAX_STRING)
     shown = cells if full else cells[:MAX_TABLE_ROWS]
     lines = ([f"**{caption}**"] if caption else []) + md_table(names, shown)
     if not info_is_a_column(block):
         for i, line in enumerate(shown):
             if isinstance(rows[i], dict) and (details := info_words(rows[i])):
-                lines.append(f"  - {line[0] or f'Row {i + 1}'}: {details}")
+                label = line[0] or f"Row {i + 1}"
+                lines.append(f"\n{label}:{details}" if full else f"  - {label}: {details}")
     if len(rows) > len(shown):
         lines.append(f"_({len(rows) - len(shown)} more rows)_")
     for aggregate in aggregates:
         cid = column_id(aggregate.get("column"))
         if cid in ids:
-            lines.append(_footer(columns[ids.index(cid)], amounts[cid], aggregate))
+            lines.append(_footer(columns[ids.index(cid)], amounts[cid], aggregate, full))
         else:
             lines.append("_Withheld (unknown column)_")
     return "\n".join(lines)
 
 
 def text_table(block: dict, *, full: bool = False) -> str:
-    """The caption in bold, then a Markdown table of up to 12 rows and a note on how many were left out.
+    """Only chat previews stop at 12 rows. Downloads use every saved row.
 
     rows may be cell lists or objects keyed by column name: {"A": 1, "B": 2.5} → "| 1 | 2.5 |". A cell written as
     null is a value nobody knows and prints a dash; a column an object row doesn't carry prints blank.
@@ -271,15 +315,36 @@ def text_table(block: dict, *, full: bool = False) -> str:
     if not isinstance(names, list) or not names or not isinstance(rows, list) or not rows:
         return ""
     names = names[:8]
-    columns = [table_cell(c) for c in names]
+    columns = [_cell(c, full) for c in names]
+
+    def value(v: object) -> str:
+        return "–" if v is None else _cell(v, full)
+
     cells = []
-    for row in rows[:MAX_TABLE_ROWS]:
+    ambiguous = False
+    headers = [name for name in names if isinstance(name, str)]
+    for row in rows if full else rows[:MAX_TABLE_ROWS]:
         if isinstance(row, dict):
-            cells.append([cell_value(row[name]) if isinstance(name, str) and name in row else "" for name in names])
+            # Exact keys own their columns, even when the value is null. Only unique aliases can fill gaps.
+            resolved = dict(row)
+            counts = Counter(k.lower() for k in row if isinstance(k, str))
+            for key in row:
+                if not isinstance(key, str) or key in headers:
+                    continue
+                matches = [name for name in headers if name.lower() == key.lower()]
+                if not matches:
+                    continue
+                if len(matches) == 1 and counts[key.lower()] == 1:
+                    resolved[matches[0]] = row[key]
+                else:
+                    ambiguous = True
+            cells.append([value(resolved[c]) if isinstance(c, str) and c in resolved else "" for c in names])
         elif isinstance(row, list):
-            cells.append([cell_value(v) for v in row])
-    caption = safe_text(block.get("caption") or block.get("title"))
+            cells.append([value(v) for v in row])
+    caption = safe_text(block.get("caption") or block.get("title"), None if full else MAX_STRING)
     lines = ([f"**{caption}**"] if caption else []) + md_table(columns, cells)
-    if len(rows) > MAX_TABLE_ROWS:
+    if full and ambiguous:
+        lines.insert(0, "**Incomplete Markdown: ambiguous table keys. Check the saved JSON.**\n")
+    if not full and len(rows) > MAX_TABLE_ROWS:
         lines.append(f"_({len(rows) - MAX_TABLE_ROWS} more rows)_")
     return "\n".join(lines)

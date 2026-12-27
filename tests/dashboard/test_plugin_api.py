@@ -464,7 +464,11 @@ def test_table_totals_in_chat_and_downloads(client: tuple[TestClient, ModuleType
         download = http.get(f"/blocks/{key}/markdown").json()["markdown"]
         chat = writer.blocks_as_text([block])
         rows = [line.split(" | ")[-1].strip(" |") for line in download.splitlines()[2:-1]]
-        assert rows == [money(x, column["unit"]) for x in cells], download
+        expected_rows = [money(x, column["unit"]) for x in cells]
+        if "notes" in case:
+            expected_rows = [f"{value} · {note}" if note else value
+                             for value, note in zip(expected_rows, case["notes"], strict=True)]
+        assert rows == expected_rows, download
         assert column["label"] in download.splitlines()[0]
         if case["name"] == "filtered":
             assert "| east | $0 |" in download
@@ -506,6 +510,49 @@ def test_markdown_answers_the_boards_own_text_whole(client, tmp_path):
     answer = http.get(f"/blocks/{block_id}/markdown")
     assert answer.status_code == 200
     assert answer.json() == {"markdown": tf.blocks_as_text(board["blocks"], limit=None)}
+
+
+def test_plain_table_preview_is_not_a_download(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
+    load_plugin_package()
+    writer = importlib.import_module("hermes_genui.hooks.text_fallback")
+    http, api = client
+    note = "x" * 510 + " FINAL QUALIFICATION"
+    rows = [{"Record": f"record-{i}", "Note": note} for i in range(1, 31)]
+    blocks = [{"type": "table", "columns": ["Record", "Note"], "rows": rows}]
+    key = api.store.save(blocks, root=tmp_path)
+    preview = writer.blocks_as_text(blocks)
+    assert "18 more rows" in preview and "FINAL QUALIFICATION" not in preview
+    report = http.get(f"/blocks/{key}/markdown?version=1").json()["markdown"]
+    assert report.splitlines()[2:] == [f"| record-{i} | {note} |" for i in range(1, 31)]
+
+
+def test_download_keeps_numeric_qualifications_and_prose(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
+    http, api = client
+    note = "x" * 510 + " FINAL QUALIFICATION"
+    blocks = [{"type": "text", "text": note}, {"type": "table", "columns": [
+        {"id": "v", "label": "Spend", "kind": "currency", "unit": "$"}],
+        "rows": [{"v": {"value": 17, "text": note}}, {"v": {"value": None, "text": note}}]}]
+    key = api.store.save(blocks, root=tmp_path)
+    report = http.get(f"/blocks/{key}/markdown").json()["markdown"]
+    assert report.startswith(note) and f"| $17 · {note} |\n| null · {note} |" in report
+
+
+def test_table_failure_is_not_silently_skipped(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
+    http, api = client
+    broken = {"type": "table", "columns": [{"id": "v"}], "rows": [{"v": 1}], "aggregates": 1}
+    key = api.store.save([{"type": "heading", "text": "Evidence"}, broken], root=tmp_path)
+    text = http.get(f"/blocks/{key}/markdown").json()["markdown"]
+    assert "Evidence" in text and "Incomplete Markdown" in text
+
+
+def test_explicitly_incomplete_download(client: tuple[TestClient, ModuleType], tmp_path: Path) -> None:
+    http, api = client
+    blocks = [{"type": "text", "text": "Fallback", "pp_source": "1:missing"},
+              {"type": "table", "columns": ["Note"], "rows": [["saved fragment…"]], "truncated": True}]
+    key = api.store.save(blocks, root=tmp_path)
+    text = http.get(f"/blocks/{key}/markdown").json()["markdown"]
+    assert "Incomplete" in text and "original" in text and "saved fragment…" in text
+    assert "Fallback" in text and "1:missing" not in text
 
 
 def test_markdown_goes_uncapped_where_chat_would_cut(client, tmp_path):
