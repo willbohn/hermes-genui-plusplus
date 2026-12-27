@@ -29,7 +29,7 @@ Pass this request to `show_blocks` using its existing array of open objects:
 
 Use one graph on a fresh board without other options. This is a request to publish the whole board,
 not a block to nest or mix with other types. Text-only calls return the equivalent directly without saving.
-The request isn't advertised in the model menu. The tool draws `dependency`, `sequence`, `small_multiples`, `uncertainty` and `gantt`.
+The request isn't advertised in the model menu. The tool draws `dependency`, `sequence`, `state`, `small_multiples`, `uncertainty` and `gantt`.
 
 Both renderers show one row per prerequisite or leaf. Follow each arrow to a dependent, then find its
 row by ID. Multiple arrows to `ship` mean multiple requirements, not multiple releases. **Full graph data**
@@ -58,6 +58,16 @@ Each bar uses the same scale. Its left edge includes the start date and its righ
 A diamond sits on a date boundary and takes no time. The weekend run covers two calendar days, even though
 New York's spring clock change makes that weekend one hour shorter. Readers in other zones see the same dates.
 **Full graph data** shows the original JSON and the same overlap list that older readers get as text.
+
+## Decide whether an order can ship
+
+An approved order has a new address. Send it back to Review. A quantity change also sends it back,
+but pending evidence keeps it in Review. Shipped and Cancelled end the process for different reasons.
+
+Use the `order` graph in [the fixtures](../tests/fixtures/graphs.json) as the `graph` value in the
+`show_blocks` request above. Each state has its own heading. Read each condition under that heading,
+then follow the arrow to the named state. **Stay in** marks a self-loop. **Full graph data** lists all
+six rules in source order alongside the JSON. These rules describe possible moves, not recorded events.
 
 ## Compare service delays
 
@@ -108,8 +118,8 @@ with TemporaryDirectory() as home:
 ## Schema 2
 
 [project](graph.py) validates and generates the fallback together. Supply exactly `schema` (integer 2), `kind`,
-`caveat`, `source` and the fields below. Supply `finding` for dependency, sequence and series only. Small multiples
-compute the finding instead. The finding, qualifications and source are the first three visible text blocks.
+`caveat`, `source` and the fields below. Supply `finding` for every kind except `small_multiples`,
+which computes the finding instead. The finding, qualifications and source are the first three visible text blocks.
 Do not supply a second copy of the fallback. The writer refuses unknown fields, kinds or versions before writing.
 
 - **dependency** requires nonempty `nodes` and `edges`. Each node has a stable, case-sensitive `id` matching
@@ -128,6 +138,12 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
   A `call` has no `ref`. A `retry` adds `ref`, the ID of an earlier call or retry with the same sender and
   receiver. A `response` adds `ref` to identify the exact earlier call or retry and reverses its direction.
   An attempt can have zero or more responses. No timeout or outcome is inferred.
+- **state** uses the same `nodes` and ID rules. `initial` names one starting ID. `terminals` lists exactly
+  the IDs without outgoing transitions, once each. An empty list means the process has no terminal states.
+  Each entry in the nonempty `transitions` list is `[from, to, condition]`, for example
+  `["ready", "check", "Address changed"]`. Both endpoints must exist. The condition is literal plain text,
+  never evaluated. The triple must be unique. The same endpoints may have several conditions. The diagram
+  shows all supplied states, even disconnected ones. It does not check reachability or choose between rules.
 - **small_multiples** requires a `metric` label, boolean `comparable`, an ordered `schedule` of 2 to 12
   distinct slot names and 2 to 12 `panels`. Each panel has a unique `service`, the same case-sensitive
   `unit` and a `values` array with one number or `null` per slot. Use the [coverage helper's identifiers](coverage.md)
@@ -226,5 +242,5 @@ a fresh address. If the source is invalid or missing, use a verified backup in i
 Run [the isolated checks](../tests/isolated-install.md) with `tests/core/test_graph.py` and
 `tests/test_standalone_graph.py` for migration failure, route parity and both shipped renderer entries.
 Run `tests/test_standalone_uncertainty.py` to check band positions against the forecast in both bundles.
-The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence, service, forecast and schedule fixtures in 0.5.0 and 0.4.1.
+The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence, order, service, forecast and schedule fixtures in 0.5.0 and 0.4.1.
 These are browser and API controls, not installed-client sign-off.

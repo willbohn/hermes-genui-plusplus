@@ -25,10 +25,11 @@ client requirements. A smaller file cannot compensate for a wrong arrow or missi
 | Violin | SVG | SVG | A smooth shape invents evidence. For three values per group show the sample counts and raw marks. |
 | Sankey | SVG | SVG | Automatic balancing hides the unmatched 3 kg. Label both amounts and show widths in proportion. |
 
-Only dependency and series are [schema 2 sources](../core/graph.md). The other seven rows are **format
-experiments** with fixed labels and marks, not new graph types, layout algorithms or client features.
-The state and sequence inputs are constants, not a grammar for model data. Before adopting any new graph,
-verify real generated output against its data in both clients. Never substitute a specimen for a missing renderer.
+The selector draws dependency and series [schema 2 sources](../core/graph.md). The other seven rows are
+**format experiments** with fixed labels and marks. For other kinds the selector returns the full text
+with a warning. The fixed Mermaid example does not cover arbitrary conditions or parallel returns.
+Before adopting any new graph, verify real generated output against its data in both clients.
+Never substitute a specimen for a missing renderer.
 
 ## Internal selection and failures
 
