@@ -223,6 +223,82 @@ describe("the corner tap writes bytes the page already has", () => {
 });
 
 describe("the board menu — JSON from memory, Markdown from the ONE writer", () => {
+  it("keeps a note separate from the raw amount or gap in CSV", async () => {
+    const files = watchDownloads();
+    const text = "日".repeat(510) + " FINAL QUALIFICATION";
+    const t = await drawnTag([{ type: "table", columns: [{ id: "v", label: "Spend", kind: "currency", unit: "$" }],
+      rows: [{ v: { value: 17, text } }, { v: { value: null, text } }] }]);
+    fireEvent.click(t.buttons()[0]);
+    expect(await files[0].blob.text()).toBe(csvOf(["Spend ($)", "Spend note"], [["17", text], ["null", text]]));
+  });
+
+  it("warns when JSON only has the legacy snapshot, but preserves it verbatim", async () => {
+    const files = watchDownloads();
+    const snapshot = [{ ...HEAD, pp_source: "1:missing" }, { ...TABLE, truncated: true }];
+    const t = await drawnTag(snapshot);
+    fireEvent.click(t.tag.querySelector(".hb-export")!);
+    const menu = t.tag.querySelector('[role="menu"]')!;
+    expect(menu.textContent).toContain("Incomplete");
+    expect(menu.textContent).not.toContain("All saved rows");
+    fireEvent.click(menu.querySelectorAll("button")[1]);
+    expect(JSON.parse(await files[0].blob.text())).toEqual(snapshot);
+  });
+
+  it("refuses CSV rather than guessing between case variants of a key or header", async () => {
+    const files = watchDownloads();
+    const t = await drawnTag([{ type: "table", columns: ["pH", "PH", "Name"],
+      rows: [{ pH: null, name: "A" }, { ph: 5, name: "B" }, { NAME: 1, name: 2 }] }]);
+    expect([...t.tag.querySelectorAll("tbody td")].map(cell => cell.textContent)).toEqual([
+      "–", "", "A", "", "", "B", "", "", "",
+    ]);
+    fireEvent.click(t.buttons()[0]);
+    await waitFor(() => expect(t.tag.textContent).toContain("Incomplete CSV"));
+    expect(files).toEqual([]);
+    fireEvent.click(t.tag.querySelector(".hb-export")!);
+    expect(t.tag.querySelector('[role="menu"]')?.textContent).not.toContain("All saved rows");
+  });
+
+  it("warns about a truncated table inside closed row details", async () => {
+    const t = await drawnTag([{ type: "table", columns: [{ id: "name", label: "Name" }],
+      rows: [{ name: "Evidence", info: [{ ...TABLE, truncated: true }] }] }]);
+    fireEvent.click(t.tag.querySelector(".hb-export")!);
+    const menu = t.tag.querySelector('[role="menu"]')!;
+    expect(menu.textContent).toContain("Incomplete");
+    expect(menu.textContent).not.toContain("All saved rows");
+  });
+
+  it("does not advertise an older host projection as the original", async () => {
+    const files = watchDownloads();
+    const projection = { blocks: [TABLE], version: 3 };
+    render(<BlockTag id="7f3a09bc" streaming={false} load={async () => projection} />);
+    await waitFor(() => expect(document.querySelector(".hb-export")).toBeTruthy());
+    fireEvent.click(document.querySelector(".hb-export")!);
+    const menu = document.querySelector('[role="menu"]')!;
+    expect(menu.textContent).toContain("Board v3 · Incomplete");
+    fireEvent.click(menu.querySelectorAll("button")[1]);
+    expect(JSON.parse(await files[0].blob.text())).toEqual(projection);
+  });
+
+  it("names the snapshot and scope, and refuses empty Markdown", async () => {
+    const files = watchDownloads();
+    const t = await drawnTag([TABLE], { rest: async () => ({ markdown: "  " }) });
+    fireEvent.click(t.tag.querySelector(".hb-export")!);
+    const menu = t.tag.querySelector('[role="menu"]')!;
+    expect(menu.textContent).toContain("Board v1 · All saved rows");
+    expect(t.buttons()[0].title).toContain("CSV · All 2 rows · v1");
+    fireEvent.click(menu.querySelector("button")!);
+    await waitFor(() => expect(menu.textContent).toContain("Incomplete"));
+    expect(files).toEqual([]);
+  });
+
+  it("refuses a partial CSV when the reader dropped a row", async () => {
+    const files = watchDownloads();
+    const t = await drawnTag([{ ...TABLE, rows: [...TABLE.rows, [1, 2, 3]] }]);
+    fireEvent.click(t.buttons()[0]);
+    await waitFor(() => expect(t.tag.textContent).toContain("Incomplete CSV"));
+    expect(files).toEqual([]);
+  });
+
   it("Markdown asks the door exactly once and writes EXACTLY what the writer answered", async () => {
     const files = watchDownloads();
     const calls: string[] = [];

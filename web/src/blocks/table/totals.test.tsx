@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import corpus from "../../../../tests/fixtures/table.corpus.json";
 import { readBlocks, readBlocksNoted } from "../../core/readBlocks";
+import { csvCell } from "../../lib/csv";
 import { jsonFile, tableCsvBlob } from "../../lib/export";
 import { pinLocale } from "../../lib/locale.testing";
 import { StructuredTable } from "./StructuredTable";
@@ -14,7 +15,7 @@ function money(n: number | string, unit: string) {
   return typeof n === "string" ? n : `${n < 0 ? "-" : ""}${unit}${Math.abs(n).toLocaleString("en-US")}`;
 }
 
-for (const { name, block, cells, all, filters = [] } of corpus) {
+for (const { name, block, cells, notes, all, filters = [] } of corpus) {
   const { label, unit = "" } = block.columns.at(-1)!;
   const target = block.aggregates[0].column;
   it(`${name}: keeps rows, labels and units in the drawing and downloads`, async () => {
@@ -33,9 +34,16 @@ for (const { name, block, cells, all, filters = [] } of corpus) {
     expect(seen).toEqual(cells.map(n => money(n, unit)));
     if (filters.length) fireEvent.change(view.getByRole("searchbox"), { target: { value: "west" } });
     const lines = (await tableCsvBlob(table).text()).trimEnd().split("\r\n");
-    expect(lines[0].split(",").at(-1)).toBe(`${label} (${unit})`);
-    expect(lines.slice(1).map(line => line.split(",").at(-1))).toEqual(
+    const amount = block.columns.length - 1;
+    expect(lines[0].split(",")[amount]).toBe(`${label} (${unit})`);
+    expect(lines.slice(1).map(line => line.split(",")[amount])).toEqual(
       cells.map(n => typeof n === "number" && n < 0 ? `'${n}` : String(n)));
+    if (notes) {
+      expect(lines[0]).toBe(`${label} (${unit}),${label} note`);
+      expect(lines.slice(1)).toEqual(cells.map((cell, i) => `${cell},${csvCell(notes[i])}`));
+    } else {
+      expect(lines.every(line => line.split(",").length === block.columns.length)).toBe(true);
+    }
     if (name === "filtered") expect(lines[3]).toBe("east,0");
   });
 
@@ -115,6 +123,18 @@ it("keeps shop names when a count has no readable amounts", async () => {
   expect([...view.container.querySelectorAll("tbody td")].map(td => td.textContent)).toEqual(["East", "West"]);
   expect(view.container.querySelector("tfoot")?.textContent).toContain("Withheld · Count: 0 (All rows; 0 of 2, 2 omitted (2 unreadable)");
   expect((await tableCsvBlob(table).text()).trim()).toBe("Shop\r\nEast\r\nWest");
+});
+
+it("prefers nonblank text and keeps scalar fallbacks in cells and source labels", async () => {
+  const [table] = readBlocks([{ type: "table", columns: [{ id: "tag", label: "Tag" },
+    { id: "sources", label: "Sources", kind: "sources" }], rows: [
+    { tag: false, sources: [0] },
+    { tag: { text: " ", value: 0 }, sources: [{ label: false }] },
+    { tag: { label: true }, sources: [{ label: 12, name: "  Log  " }] },
+    { tag: { text: 0, number: "  original  " }, sources: [{ title: 42 }] },
+  ] }]);
+  if (table?.type !== "table" || !("structured" in table)) throw Error("lost table");
+  expect((await tableCsvBlob(table).text())).toBe("Tag,Sources\r\nNo,0\r\n0,No\r\nYes,  Log  \r\n  original  ,42\r\n");
 });
 
 it("reads each source once, including separate nested sources", async () => {

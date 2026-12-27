@@ -189,8 +189,15 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
         browser = playwright.chromium.launch(executable_path=executable, chromium_sandbox=True)
         print(f"GenUI {release}, Chromium {browser.version}, cold={cold}, reviewed={reviewed}", flush=True)
         if cold and reviewed:
-            cases = json.loads((REPO / "tests/fixtures/graphs.json").read_bytes())
-            for key, expected in (("valid", "fallback"), ("impact", "impactText")):
+            jobs = json.loads((REPO / "tests/fixtures/graphs.json").read_bytes())
+            forecast = json.loads((REPO / "tests/fixtures/uncertainty.json").read_bytes())
+            schedule = json.loads((REPO / "tests/fixtures/gantt.json").read_bytes())
+            for cases, key, expected in ((jobs, "valid", "fallback"), (jobs, "impact", "impactText"),
+                                         (jobs, "sequence", "sequenceText"), (jobs, "order", "orderText"),
+                                         (jobs, "violin", "violinText"),
+                                         (jobs, "sankey", "sankeyText"),
+                                         (jobs, "multiples", "multiplesText"), (forecast, "valid", "fallback"),
+                                         (schedule, "gantt", "ganttText")):
                 graph_id = reports.publish(root, cases[key])
                 legacy = http.get(f"/blocks/{graph_id}").json()
                 assert not tool.check_blocks(legacy["blocks"])
@@ -202,7 +209,7 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
                     page.evaluate("id => window.openBoard(id)", graph_id)
                     expect(page.locator(".hb-blocks .hb-text")).to_have_text(cases[expected])
                 assert reports.read(root, graph_id, revision=1).source.graph == cases[key]
-                print("  PASS schema 2 dependency fallback, exact source")
+                print(f"  PASS schema 2 {cases[key]['kind']} fallback, exact source")
         note = REVIEW if reviewed else "Initial note"
         if reviewed:
             assert published["version"] == 2 and published["blocks"][2]["text"] == REVIEW

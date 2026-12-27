@@ -50,7 +50,7 @@ function fixture(): HTMLElement {
 function Harness({ blocks }: { blocks: Block[] }) {
   const chrome = useExportChrome({
     blocks,
-    stored: { blocks },
+    stored: { blocks }, projectionOnly: false,
     boardId: "7f3a09bc", drawnVersion: null,
     getBoard: () => document.querySelector<HTMLElement>(".hb-blocks"),
     getHost: () => document.querySelector<HTMLElement>(".hb-host"),

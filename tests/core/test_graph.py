@@ -13,6 +13,109 @@ text = importlib.import_module("hermes_genui.hooks.text_fallback").blocks_as_tex
 cases = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())
 
 
+def test_order_rules(tmp_path: Path) -> None:
+    root = tmp_path / "blocks"
+    order = cases["order"]
+    edges = order["transitions"]
+    for bad in [
+        cases["terminalExit"], {**order, "initial": "missing"}, {**order, "terminals": ["sent"]},
+        {**order, "terminals": ["sent", "void", "void"]}, {**order, "terminals": ["sent", "void", []]},
+        {**order, "nodes": order["nodes"] * 2}, {**order, "transitions": edges * 7},
+        *({**order, "transitions": edges + [edge]} for edge in [
+            edges[0], ["check", "ready"], ["ready", "absent", "Unknown"], [[], "ready", "Bad id"],
+            *(["ready", "sent", condition] for condition in [None, " ", "x" * 300, "**bold**"]),
+        ]),
+    ]:
+        with pytest.raises(ValueError):
+            reports.publish(root, bad)
+    assert not list(tmp_path.iterdir())
+    addr = reports.publish(root, order)
+    report = reports.read(root, addr, revision=1)
+    assert report.source.graph == order
+    assert text(report.board["blocks"]).splitlines()[::2] == cases["orderText"]
+    visual = importlib.import_module("hermes_genui.core.graph_visual").select(report)
+    assert visual.warning and visual.text.splitlines() == cases["orderText"]
+
+
+def test_sequence_text_export(tmp_path: Path) -> None:
+    root = tmp_path / "blocks"
+    addr = reports.publish(root, cases["sequence"])
+    report = reports.read(root, addr, revision=1)
+    visual = importlib.import_module("hermes_genui.core.graph_visual").select(report)
+    assert visual.warning and visual.text.splitlines() == cases["sequenceText"]
+
+
+def test_violin_boundaries(tmp_path: Path) -> None:
+    groups = [{"label": str(i), "values": values} for i, values in enumerate([
+        [0], list(range(9)), [0, 1, 2, 3] * 3, list(range(5)) * 2, [-1.2345678901234567e-300] * 24,
+    ])]
+    graph = {**cases["violin"], "groups": groups}
+    root = tmp_path / "blocks"
+    report = reports.read(root, reports.publish(root, graph), revision=1)
+    assert report.source.graph == graph
+    lines = text(report.board["blocks"]).splitlines()[::2]
+    assert [line.rsplit(": ", 1)[1] for line in lines if "(n=" in line] == [
+        "Raw points only (small sample)", "Raw points only (small sample)", "Raw points only (few distinct values)",
+        "Gaussian density and raw points", "Raw points only (constant)",
+    ]
+
+
+def test_violin_refusals(tmp_path: Path) -> None:
+    graph = cases["violin"]
+    group = graph["groups"][0]
+    invalid = [cases["invalidViolin"], {**graph, "unit": "two units"}, {**graph, "groups": []},
+               {**graph, "groups": [group, group]}, {**graph, "groups": [{**group, "count": 12}]}]
+    for values in [None, "12", [False], ["0"], [float("nan")], [float("inf")], [2**53], [1] * 25]:
+        invalid.append({**graph, "groups": [{**group, "values": values}]})
+    for bad in invalid:
+        with pytest.raises(ValueError):
+            reports.publish(tmp_path / "blocks", bad)
+    assert not list(tmp_path.iterdir())
+
+
+def test_sequence_refusals(tmp_path: Path) -> None:
+    graph = cases["sequence"]
+    actors, events = graph["actors"], graph["events"]
+    invalid = [cases["invalidSequence"], {**graph, "actors": actors + [actors[0]]},
+               {**graph, "events": []}, {**graph, "events": events * 7}]
+    for index, changes in [
+        (0, {"ref": "first"}), (0, {"at": "2027-02-29T23:59:59Z"}), (0, {"at": "2028-02-29T24:00:00Z"}),
+        (1, {"sender": "absent"}), (1, {"receiver": "A"}), (1, {"id": "start"}), (1, {"label": "*hidden*"}),
+        (2, {"at": events[0]["at"]}), (2, {"ref": "again"}), (2, {"ref": "start"}), (2, {"ref": None}),
+        (3, {"ref": "late"}), (4, {"ref": "win"}), (5, {"type": "other"}), (5, {"ref": []}),
+    ]:
+        changed = events.copy()
+        changed[index] = {**changed[index], **changes}
+        invalid.append({**graph, "events": changed})
+    for bad in invalid:
+        with pytest.raises(ValueError):
+            reports.publish(tmp_path / "blocks", bad)
+    assert not list(tmp_path.iterdir())
+
+
+def test_only_complete_comparable_services_can_win(tmp_path: Path) -> None:
+    sample = cases["multiples"]
+    web, api = sample["panels"]
+    for comparable, readings, expected in [
+        (True, [0, 1, 2, 60], "Largest increase from before to after: api (0 to 60 ms)."),
+        (False, [0, 1, 2, 60], "Ranking withheld. The producer has not confirmed comparability."),
+        (True, [0, 1, 2, 20], "Ranking withheld. Several services share the largest increase."),
+        (True, [None] * 4, "Ranking withheld. Coverage is incomplete or unknown."),
+    ]:
+        graph = {**sample, "comparable": comparable, "panels": [web, {**api, "values": readings}]}
+        assert reports.project(graph)[0]["text"] == "Finding: Queue delay. " + expected
+
+    for bad in [cases["mixedUnits"], {**sample, "finding": "api wins"}, {**sample, "comparable": 1},
+                {**sample, "schedule": ["a", "a", "b", "c"]}, {**sample, "panels": [web, web]},
+                {**sample, "panels": [web, {**api, "scale": 1}]},
+                *({**sample, "panels": [web, {**api, "values": values}]} for values in (
+                    [0], [0, 1, 2, True], [0, 1, 2, 2**53], [0, 1, 2, float("nan")], [0, 1, 2, 1e30],
+                ))]:
+        with pytest.raises(ValueError):
+            reports.publish(tmp_path / "blocks", bad)
+    assert not list(tmp_path.iterdir())
+
+
 def test_failure_impact(tmp_path: Path) -> None:
     root = tmp_path / "blocks"
     addr = reports.publish(root, cases["impact"])
@@ -116,3 +219,24 @@ def test_migrate_as_copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     reports.store.update(addr, blocks, root)  # Missing binding, even though the finding still matches.
     with pytest.raises(ValueError):
         reports.migrate_graph(root, addr, caveat="Timing unknown.", source="Log")
+
+
+def test_sankey_accounts_for_each_gap_without_netting(tmp_path: Path) -> None:
+    graph = cases["sankey"]
+    flows = graph["flows"]
+    assert [b["text"] for b in reports.project(graph)] == cases["sankeyText"]
+    for value, received, incoming, outgoing in [(40, 90, 10, 0), (0, 50, 50, 0), (70, 120, 10, 30)]:
+        changed = {**graph, "flows": [*flows[:-1], {**flows[-1], "value": value}]}
+        projection = reports.project(changed)
+        assert projection[3]["text"] == (f"Sent: 100 L. Received: {received} L. "
+                                         f"Unmatched inflow: {incoming} L. Unmatched outflow: {outgoing} L.")
+        assert projection[-1]["text"] == f"a to cool: {value} L"
+    for bad in [cases["invalidSankey"], {**graph, "unit": ""}, {**graph, "flows": flows + flows[:1]},
+                {**graph, "stages": graph["stages"] + [[]]}, {**graph, "stages": graph["stages"] * 2},
+                *({**graph, "flows": [{**flows[0], **change}, *flows[1:]]} for change in [
+                    {"target": "wash"}, {"target": "unknown"}, {"unit": "mL"}, {"source": []},
+                    *({"value": v} for v in (True, None, -1, 0.5, "1", 2**53 - 1, float("inf"))),
+                ])]:
+        with pytest.raises(ValueError):
+            reports.publish(tmp_path / "blocks", bad)
+    assert not list(tmp_path.iterdir())

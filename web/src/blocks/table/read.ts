@@ -4,7 +4,7 @@ import type { ItemInfo } from "../../core/info/types";
 import type { ReadChild } from "../../core/types";
 
 export type Highlight = { row: number } | { column: number };
-export type LegacyTable = { type: "table"; columns: string[]; rows: string[][]; highlight?: Highlight; caption?: string };
+export type LegacyTable = { incomplete?: true; type: "table"; columns: string[]; rows: string[][]; highlight?: Highlight; caption?: string };
 
 export type TableColumnKind = "text" | "number" | "currency" | "percent" | "date" | "badge" | "link" | "bar" | "sources";
 export type TableColumn = {
@@ -12,12 +12,13 @@ export type TableColumn = {
   tone?: "accent" | "good" | "warn" | "neutral"; max?: number; unit?: string;
 };
 export type Gap = "null" | "missing" | "conflict" | "unreadable";
-export type TableCell = { text: string; gap?: Gap; qualification?: string; value?: number; url?: string; tone?: "accent" | "good" | "warn" | "neutral" };
+export type TableCell = { text: string; gap?: Gap; qualification?: string; note?: string; value?: number; url?: string; tone?: "accent" | "good" | "warn" | "neutral" };
 export type TableSource = { label: string; url?: string };
 export type StructuredRow = { cells: Record<string, TableCell>; sources: TableSource[] } & ItemInfo;
 export type AggregateOp = "sum" | "avg" | "min" | "max" | "count";
 export type Aggregate = { column: string; op: AggregateOp; label: string };
 export type StructuredTable = {
+  incomplete?: true;
   type: "table"; caption?: string; structured: true; columns: TableColumn[]; rows: StructuredRow[];
   filterable: boolean; page: number; aggregates: Aggregate[];
   /** Reader-derived position for standalone submitted-row state. */
@@ -34,6 +35,11 @@ const MAX_ROWS = 30;
 // Keep the selected string verbatim. Trimming here would change what gets copied.
 function cellString(...values: unknown[]): string | undefined {
   return values.find((v): v is string => typeof v === "string" && !!v.trim());
+}
+
+// Match Markdown's _cell_field: a nonblank string wins, then the first number or boolean.
+function displayField(...values: unknown[]): string {
+  return cellString(...values) ?? cellText(values.find(v => typeof v === "boolean" || num(v) !== null));
 }
 
 const KINDS: TableColumnKind[] = ["text", "number", "currency", "percent", "date", "badge", "link", "bar", "sources"];
@@ -58,8 +64,8 @@ function safeUrl(v: unknown): string | undefined {
 function readSources(raw: unknown): TableSource[] {
   if (!Array.isArray(raw)) return [];
   const sources: TableSource[] = [];
-  for (const item of raw.slice(0, 4)) {
-    const label = isObject(item) ? cellString(item.label, item.name, item.title) : cellString(item);
+  for (const item of raw) {
+    const label = isObject(item) ? displayField(item.label, item.name, item.title) : displayField(item);
     if (!label) continue;
     const source: TableSource = { label };
     const url = safeUrl(isObject(item) ? item.url : undefined);
@@ -93,10 +99,14 @@ function readStructuredColumns(raw: unknown, here: Trail): TableColumn[] {
   return columns;
 }
 
+function cellWords(raw: unknown): string | undefined {
+  return isObject(raw) ? cellString(raw.text, raw.label, raw.value, raw.number) : cellString(raw);
+}
+
 function readStructuredCell(raw: unknown, column: TableColumn): TableCell | null {
   if (isObject(raw)) {
     const value = num(raw.value ?? raw.number);
-    const text = cellString(raw.text, raw.label, raw.value, raw.number) ?? "";
+    const text = displayField(raw.text, raw.label, raw.value, raw.number);
     const cell: TableCell = { text };
     if (value !== null) cell.value = value;
     const url = safeUrl(raw.url ?? raw.href);
@@ -107,7 +117,7 @@ function readStructuredCell(raw: unknown, column: TableColumn): TableCell | null
   }
   if (column.kind === "sources") return null;
   if (typeof raw === "number") return { text: String(raw), value: raw };
-  const text = cellString(raw);
+  const text = displayField(raw);
   if (!text) return null;
   return { text };
 }
@@ -180,14 +190,21 @@ function readCells(row: unknown, columns: TableColumn[], labels: unknown[], aggr
     if (numeric || aggregates.some(a => a.column === column.id)) {
       if (!isObject(nested)) candidates.push({}); // malformed container, never an amount
       const result = matches.some(m => m.owners.length > 1) ? gap("conflict") : numericCell(candidates, column);
-      // Keep the gap as the amount for totals, CSV and sends. Its explanation is separate evidence.
-      if (numeric && result.gap) {
-        const qualification = isObject(value) ? cellString(value.text, value.label, value.value, value.number) : cellString(value);
-        cells[column.id] = qualification ? { ...result, qualification } : result;
+      if (numeric) {
+        // A gap can carry its explanation in the amount field itself. Keep the same words as Expand/Copy.
+        const notes = new Set<string>();
+        for (const item of candidates) {
+          const note = result.gap ? cellWords(item) : isObject(item) && cellString(item.text, item.label);
+          if (note) notes.add(note);
+        }
+        if (notes.size) result.note = [...notes].join("\n");
+        const qualification = result.gap && cellWords(value);
+        if (qualification) result.qualification = qualification;
+        cells[column.id] = result;
         return;
       }
       // A gap in the calculation doesn't make a shop name or link unreadable.
-      const display = !numeric && result.gap ? readStructuredCell(value, column) : null;
+      const display = result.gap ? readStructuredCell(value, column) : null;
       cells[column.id] = display ? { ...display, value: undefined, gap: result.gap } : result;
     } else {
       const cell = readStructuredCell(value, column);
@@ -247,7 +264,10 @@ function readStructuredTable(
   if (rawRows.length > MAX_ROWS) here.drop("table keeps 30 rows");
   if (!rows.length) return here.drop("table needs at least one row");
   const page = num(raw.page);
+  const incomplete = rawRows.length !== rows.length || raw.columns.length !== columns.length
+    || raw.truncated === true || raw.incomplete === true;
   return clean({ type: "table" as const, caption, structured: true as const, columns, rows,
+    incomplete: incomplete ? true as const : undefined,
     filterable: raw.filterable === true,
     interactive: raw.interactive === true,
     path: raw.interactive === true ? here.path : undefined,
@@ -298,18 +318,25 @@ export function readTable(raw: any, here: Trail, depth = 0, readChild?: ReadChil
     }
   }
   if (!columns.length) return here.drop("table needs columns");
+  const columnCount = columns.length;
   columns = keepFirst(columns, MAX_COLUMNS, here.at("columns"), "columns");
 
   const rows: string[][] = [];
+  let ambiguous = false;
   rowsToRead.forEach((row, i) => {
-    const cells = readRow(row, columns, here.at("rows").at(i));
-    if (cells) rows.push(cells);
+    const result = readRow(row, columns, here.at("rows").at(i));
+    if (!result) return;
+    rows.push(result.cells);
+    ambiguous ||= result.ambiguous;
   });
   if (!rows.length) here.drop("table has no rows");
   const kept = keepFirst(rows, MAX_ROWS, here.at("rows"), "rows");
 
   const highlight = readHighlight(raw.highlight, columns, kept, here.at("highlight"));
-  return clean({ type: "table" as const, columns, rows: kept, highlight, caption });
+  const incomplete = ambiguous || rowsToRead.length !== kept.length || columnCount !== columns.length
+    || raw.truncated === true || raw.incomplete === true;
+  return clean({ type: "table" as const, columns, rows: kept, highlight, caption,
+    incomplete: incomplete && kept.length ? true as const : undefined });
 }
 
 /** Column names as text: ["Phone", {label: "Price"}, 3] → ["Phone", "Price", "3"]. */
@@ -317,30 +344,40 @@ function readColumns(list: unknown[] | undefined): string[] {
   if (!list) return [];
   return list.map((c: any) => {
     if (c && typeof c === "object") return firstText([c.label, c.name, c.title], 40) ?? "";
-    return textOrNumber(c, 40) ?? "";
+    return typeof c === "string" ? c : textOrNumber(c, Infinity) ?? "";
   });
 }
 
 /** One row as exactly one cell per column, or null (noted) when it can't be. */
-function readRow(row: unknown, columns: string[], here: Trail): string[] | null {
+function readRow(row: unknown, columns: string[], here: Trail) {
   let cells: unknown[];
+  let ambiguous = false;
   if (Array.isArray(row)) {
     cells = row;
-  } else if (row && typeof row === "object") {
-    cells = cellsByColumnName(row as Record<string, unknown>, columns);
+  } else if (isObject(row)) {
+    // {Phone: "Pixel", price: 44999} matches Phone and Price, but pH and PH need exact keys.
+    const resolved = new Map(Object.entries(row));
+    const counts = new Map<string, number>();
+    for (const key of Object.keys(row)) {
+      const lower = key.toLowerCase();
+      counts.set(lower, (counts.get(lower) ?? 0) + 1);
+    }
+    for (const key of Object.keys(row)) {
+      if (columns.includes(key)) continue;
+      const lower = key.toLowerCase();
+      const matches = columns.filter(name => name.toLowerCase() === lower);
+      if (!matches.length) continue;
+      if (matches.length === 1 && counts.get(lower) === 1) resolved.set(matches[0], row[key]);
+      else ambiguous = true;
+    }
+    cells = columns.map(name => resolved.get(name));
   } else {
     return here.drop("row is not a list of cells");
   }
   if (cells.length > columns.length) return here.drop(`row has ${cells.length} cells, table has ${columns.length} columns`);
   const out = cells.map(cellText);
   while (out.length < columns.length) out.push("");
-  return out;
-}
-
-/** {Phone: "Pixel", price: 44999} with columns ["Phone", "Price"] → ["Pixel", 44999]. */
-function cellsByColumnName(row: Record<string, unknown>, columns: string[]): unknown[] {
-  const byLowerName = new Map(Object.entries(row).map(([k, v]) => [k.toLowerCase(), v]));
-  return columns.map((c) => byLowerName.get(c.toLowerCase()));
+  return { cells: out, ambiguous };
 }
 
 /** A cell as text: "₹44,999" stays; 4.6 → "4.6"; true → "Yes"; a null the model wrote → "–" (written down as

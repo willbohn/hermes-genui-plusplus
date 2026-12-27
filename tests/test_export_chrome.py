@@ -1369,6 +1369,168 @@ class TestBoardFiles:
     def open_menu(self, cdp: CDP) -> None:
         click_until(cdp, MENU_BUTTON, "!!document.querySelector('.hb-export-menu')", scroll=".hb-tag > .hb-export")
 
+    def test_closed_and_filtered_downloads_keep_every_record(self) -> None:
+        notes = [f'Note {i}, "checked"' for i in range(1, 31)]
+        notes[-1] = "  " + "日" * 510 + "👩🏽\u200d💻\nA|B\tFINAL QUALIFICATION  "
+        records = [[f"record-{i:02}", note] for i, note in enumerate(notes, 1)]
+        table = {"type": "table", "filterable": True,
+                 "columns": [{"id": "id", "label": "ID"}, {"id": "note", "label": "Note"}],
+                 "rows": [{"cells": {"id": key, "note": {"text": text}}} for key, text in records]}
+        board = {"version": 2, "updated_at": "2026-11-18T09:00:00Z", "blocks": [
+            {"type": "section", "collapsed": True, "title": "Evidence", "children": [table]}]}
+        assert tf is not None
+        data = {**board, "__md__": {"2": tf.blocks_as_text(board["blocks"], limit=None)}}
+        with chrome_export_page(data, bundle(), door_off=False, chart_required=False,
+                                minimum_exports=0, narrow=True, dark=True) as (cdp, downloads):
+            wait_js(cdp, "!!document.querySelector('.hb-section-toggle')")
+            assert not cdp.js("!!document.querySelector('table')")
+            for filtered in (False, True):
+                if filtered:
+                    real_click(cdp, "document.querySelector('.hb-section-toggle').getBoundingClientRect()")
+                    wait_js(cdp, "document.querySelectorAll('tbody tr').length === 30")
+                    assert 'FINAL QUALIFICATION' not in cdp.js("document.querySelector('tbody').textContent")
+                    cdp.js("document.querySelector('input[type=search]').focus(), true")
+                    cdp.call("Input.insertText", text="record-01")
+                    wait_js(cdp, "document.querySelectorAll('tbody tr').length === 1")
+                    click_corner(cdp, 0)
+                    raw = wait_file_diag(cdp, downloads, "table.csv").decode("utf-8-sig")
+                    assert list(csv.reader(io.StringIO(raw))) == [["ID", "Note"], *records]
+                self.open_menu(cdp)
+                real_click(cdp, MENU_ITEM_2)
+                assert json.loads(wait_file_diag(cdp, downloads, "board-7f3a09bc.json")) == board
+                (downloads / "board-7f3a09bc.json").unlink()
+                self.open_menu(cdp)
+                real_click(cdp, MENU_ITEM_1)
+                report = wait_file_diag(cdp, downloads, "board-7f3a09bc.md").decode()
+                assert rest_calls(cdp)[-1] == "/blocks/7f3a09bc/markdown?version=2"
+                assert "more rows" not in report and "FINAL QUALIFICATION" in report
+                expected = [f"| {key} | {text} |" for key, text in records]
+                expected[-1] = expected[-1].replace("\nA|B\t", "&#10;A\\|B&#9;")
+                assert report.splitlines()[-30:] == expected
+                (downloads / "board-7f3a09bc.md").unlink()
+
+    @pytest.mark.parametrize("case", ["closed-details", "exact-keys", "numeric-notes"])
+    def test_saved_table_evidence(self, case: str) -> None:
+        note = "x" * 510 + " FINAL QUALIFICATION"
+        if case == "closed-details":
+            records = [[str(i), note if i == 30 else "OK"] for i in range(1, 31)]
+            detail = {"type": "table", "columns": ["ID", "Note"], "rows": records}
+            table = {"type": "table", "columns": [{"id": "name", "label": "Name"}],
+                     "rows": [{"name": "Evidence", "info": [detail]}]}
+            expected_csv = [["Name"], ["Evidence"]]  # CSV covers only its own table.
+            expected_md = [f"| {key} | {text} |" for key, text in records]
+        elif case == "exact-keys":
+            table = {"type": "table", "columns": ["pH", "PH", "Note"],
+                     "rows": [{"pH": note, "PH": "OK", "note": "first"},
+                              {"PH": "OK", "pH": note, "NOTE": "second"}]}
+            expected_csv = [["pH", "PH", "Note"], [note, "OK", "first"], [note, "OK", "second"]]
+            expected_md = [f"| {note} | OK | {key} |" for key in ("first", "second")]
+        else:
+            table = {"type": "table", "columns": [{"id": "v", "label": "N", "kind": "number"}],
+                     "rows": [{"v": {"text": note}}, {"v": {"label": note}}],
+                     "aggregates": [{"column": "v", "op": "sum"}]}
+            expected_csv = [["N", "N note"], ["unreadable", note], ["unreadable", note]]
+            expected_md = [f"| unreadable · {note} |"] * 2
+        board = {"blocks": [table]}
+        assert tf is not None
+        assert not importlib.import_module("hermes_genui.core.check").check_blocks(board["blocks"])
+        data = {**board, "__md__": {"1": tf.blocks_as_text(board["blocks"], limit=None)}}
+        with chrome_export_page(data, bundle(), door_off=False, chart_required=False,
+                                minimum_exports=1) as (cdp, downloads):
+            assert cdp.js("document.querySelectorAll('table').length") == 1
+            click_corner(cdp, 0)
+            raw = wait_file_diag(cdp, downloads, "table.csv").decode("utf-8-sig")
+            self.open_menu(cdp)
+            real_click(cdp, MENU_ITEM_2)
+            assert json.loads(wait_file_diag(cdp, downloads, "board-7f3a09bc.json")) == board
+            self.open_menu(cdp)
+            real_click(cdp, MENU_ITEM_1)
+            report = wait_file_diag(cdp, downloads, "board-7f3a09bc.md").decode()
+            assert list(csv.reader(io.StringIO(raw))) == expected_csv
+            assert "more rows" not in report and "\n".join(expected_md) in report
+            if case == "numeric-notes":
+                assert "Withheld" in report and "2 unreadable" in report
+
+    @pytest.mark.parametrize("case", ["blank-aliases", "late-details"])
+    def test_saved_notes_beyond_the_parent_preview(self, case: str) -> None:
+        note = "  " + "x" * 510 + " FINAL QUALIFICATION  "
+        records = [[f"record-{i:02}", note if i == 30 else "OK"] for i in range(1, 31)]
+        if case == "late-details":
+            details = {"type": "table", "columns": ["ID", "Note"], "rows": records}
+            items = [{"title": str(i)} for i in range(1, 13)] + [{"title": "last", "info": [details]}]
+            board = {"blocks": [{"type": "list", "items": items}]}
+        else:
+            rows = [{"id": key, "note": {"text": value}} for key, value in records]
+            rows[23]["note"] = {"text": " \t", "label": " ", "number": "OK"}
+            variants = [17, {"value": 17}, {"number": 42}, {"text": " ", "value": 0}, {"value": False}]
+            for i, (raw_note, shown) in enumerate(zip(variants, ["17", "17", "42", "0", "No"], strict=True), 24):
+                rows[i]["note"] = raw_note
+                records[i][1] = shown
+            rows[-1]["note"] = {"text": "", "value": note}
+            board = {"blocks": [{"type": "table", "filterable": True, "rows": rows,
+                                 "columns": [{"id": "id", "label": "ID"}, {"id": "note", "label": "Note"}]}]}
+        assert tf is not None
+        assert not importlib.import_module("hermes_genui.core.check").check_blocks(board["blocks"])
+        data = {**board, "__md__": {"1": tf.blocks_as_text(board["blocks"], limit=None)}}
+        with chrome_export_page(data, bundle(), door_off=False, chart_required=False,
+                                minimum_exports=0) as (cdp, downloads):
+            if case == "late-details":
+                assert not cdp.js("!!document.querySelector('table')")
+            else:
+                wait_js(cdp, "document.querySelector('.hb-table-scope')?.textContent === 'Show all 30 rows'")
+                cdp.js("document.querySelector('input[type=search]').focus(), true")
+                cdp.call("Input.insertText", text="record-01")
+                wait_js(cdp, "document.querySelectorAll('tbody tr').length === 1")
+                click_corner(cdp, 0)
+                raw = wait_file_diag(cdp, downloads, "table.csv").decode("utf-8-sig")
+                assert list(csv.reader(io.StringIO(raw))) == [["ID", "Note"], *records]
+            self.open_menu(cdp)
+            assert cdp.js("document.querySelector('.hb-export-scope').textContent") == (
+                "Board v1 · All saved rows. Filters do not apply.")
+            real_click(cdp, MENU_ITEM_2)
+            assert json.loads(wait_file_diag(cdp, downloads, "board-7f3a09bc.json")) == board
+            self.open_menu(cdp)
+            real_click(cdp, MENU_ITEM_1)
+            report = wait_file_diag(cdp, downloads, "board-7f3a09bc.md").decode()
+            assert [line for line in report.splitlines() if line.startswith("| record-")] == [
+                f"| {key} | {value} |" for key, value in records]
+            assert report.count(note) == 1
+
+    @pytest.mark.parametrize("field", ["scalar", "value", "number"])
+    def test_filtered_gap_keeps_its_qualification(self, field: str) -> None:
+        note = "x" * 510 + " FINAL QUALIFICATION"
+        records = [[f"record-{i:02}", str(i)] for i in range(1, 30)]
+        table = {"type": "table", "filterable": True,
+                 "columns": [{"id": "id", "label": "ID"}, {"id": "n", "label": "Spend", "kind": "number"}],
+                 "rows": [{"id": key, "n": int(value)} for key, value in records] + [
+                     {"id": "record-30", "n": note if field == "scalar" else {field: note}}],
+                 "aggregates": [{"column": "n", "op": "sum"}]}
+        board = {"blocks": [table]}
+        assert tf is not None
+        assert not importlib.import_module("hermes_genui.core.check").check_blocks(board["blocks"])
+        data = {**board, "__md__": {"1": tf.blocks_as_text(board["blocks"], limit=None)}}
+        with chrome_export_page(data, bundle(), door_off=False, chart_required=False,
+                                minimum_exports=1) as (cdp, downloads):
+            assert "Subtotal: 435" in cdp.js("document.querySelector('tfoot').textContent")
+            cdp.js("document.querySelector('input[type=search]').focus(), true")
+            cdp.call("Input.insertText", text="record-01")
+            wait_js(cdp, "document.querySelectorAll('tbody tr').length === 1")
+            click_corner(cdp, 0)
+            raw = wait_file_diag(cdp, downloads, "table.csv").decode("utf-8-sig")
+            self.open_menu(cdp)
+            real_click(cdp, MENU_ITEM_2)
+            assert json.loads(wait_file_diag(cdp, downloads, "board-7f3a09bc.json")) == board
+            self.open_menu(cdp)
+            real_click(cdp, MENU_ITEM_1)
+            report = wait_file_diag(cdp, downloads, "board-7f3a09bc.md").decode()
+            assert (raw.count(note), report.count(note)) == (1, 1)
+            assert list(csv.reader(io.StringIO(raw))) == [
+                ["ID", "Spend", "Spend note"], *[[key, value, ""] for key, value in records],
+                ["record-30", "unreadable", note]]
+            assert report.splitlines()[2:] == [
+                *[f"| {key} | {value} |" for key, value in records], f"| record-30 | unreadable · {note} |",
+                "_Spend · Subtotal: 435 (All rows; 29 of 30, 1 omitted (1 unreadable))_"]
+
     def test_mixed_rows_in_the_three_downloads(self) -> None:
         cases = json.loads((REPO / "tests/fixtures/table.corpus.json").read_text(encoding="utf-8"))
         board = {"blocks": [next(c["block"] for c in cases if c["name"] == "mixed")]}

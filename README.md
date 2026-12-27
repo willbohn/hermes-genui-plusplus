@@ -310,11 +310,28 @@ Every board can open **full screen** and **export** its charts (PNG), tables (CS
 to see all rows that match the current filter. Use **Expand** to read past the ellipsis or **Copy** to copy the
 saved text without expanding it. Tab to a button and press Enter or Space. If the browser refuses clipboard
 access, select the expanded text and copy it manually. An older snapshot can show only what it saved. A literal
-ellipsis in the snapshot doesn't prove there's more. Text-only chat and Markdown downloads still have separate limits.
+ellipsis in the snapshot doesn't prove there's more.
+
+**Downloads (unreleased).** The board menu shows the version on screen. Markdown includes all saved rows of
+plain and structured tables, even inside closed sections and item details. If a summary stops before an item
+with details, Markdown lists those details after the summary. Text-only chat still previews up to 12 table rows
+with short cells. Open a section to reach a table's CSV button. CSV covers that table, not the tables
+in its details. Filtering, sorting and paging don't change the files.
+In text columns, the board, Markdown and CSV prefer a nonblank string. Otherwise they show the first
+number or boolean, including `0` and `false` (shown as `No`).
+Use JSON for the saved board, including original fields and whitespace. Markdown escapes table punctuation
+and writes line breaks and tabs as character references. Other visual blocks can still be summaries.
+
+If a saved block is marked incomplete or the host supplies only a preview, the menu warns you. Markdown
+requires an identifiable version and a nonempty response. If the reader dropped rows or columns, it refuses
+CSV rather than saving a partial table. Check the JSON for what was actually saved. None of these formats
+can restore content missing from the snapshot.
 
 [Structured table totals](tests/table-contract.md) cover all rows unless you filter the board. A subtotal
 shows how many amounts were readable. Conflicting amounts prevent a total. Downloads ignore the local filter.
 CSV puts units in the header and keeps computed totals out of the data rows.
+If an amount says `pending`, Markdown shows `unreadable · pending`. CSV keeps `unreadable` in the amount
+column and puts `pending` in a separate note column. Neither format counts it as zero.
 
 ### ⓘ Details behind (almost) anything
 
@@ -499,7 +516,20 @@ not a claim that Conduit or other dashboard apps already support it.
   response and standalone page include the verified graph (finding, caveat, source and job dependencies or
   timed readings with units). A graph-only migration creates a new board and keeps the old report.
   A [dependency request in `show_blocks`](core/graph.md#decide-what-to-retry) saves the graph, including
-  the optional failed job ID, on a new board. **Full graph data** reveals its text and source JSON.
+  the optional failed job ID, on a new board. [Sequence diagrams](core/graph.md#decide-whether-to-retry-a-lookup)
+  save actor IDs and labels, directed events, UTC timestamps and references to earlier attempts in the same store.
+  A [state diagram](core/graph.md#decide-whether-an-order-can-ship) stores the states, initial and terminal IDs,
+  and transition conditions.
+  [Sankey diagrams](core/graph.md#audit-a-water-balance) save ordered stages, node IDs and labels,
+  directed flow amounts and their common unit. Both renderers show unmatched amounts below the diagram.
+  [Service comparisons](core/graph.md#compare-service-delays)
+  save the metric, schedule, service names, readings, units and comparability decision in the same local store.
+  [Violin plots](core/graph.md#investigate-slow-requests) store group labels, a shared unit and every raw sample.
+  **Full graph data** reveals the generated text and source JSON.
+  [Uncertainty bands](core/graph.md#decide-whether-to-keep-frost-protection-on) use the same local files
+  for the bound definition, unit, timestamps, estimates, endpoints and explicit gaps. No forecast service is called.
+  [Gantt boards](core/graph.md#decide-when-to-book-a-second-rig) use the same files and disclosure for
+  task and milestone IDs, labels, dates, calendar and time zone. They don't read your personal calendar.
   Text-only calls save nothing. This adds no network calls or prompt text.
 - **Photo URLs** (`photo-urls.txt`): the URLs `find_photos` returned, plus https image URLs returned by Hermes's own
   `image_generate`. Local file paths are never recorded. These are the only images a block may draw.

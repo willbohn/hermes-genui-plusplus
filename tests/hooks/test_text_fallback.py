@@ -910,6 +910,77 @@ def test_a_structured_table_row_gets_its_details_after_the_table_under_its_first
     assert lines[4:] == ["  - TCS: Large IT services firm."]
 
 
+def test_ambiguous_plain_keys_are_not_guessed() -> None:
+    table = {"type": "table", "columns": ["pH", "PH", "Name"],
+             "rows": [{"pH": None, "name": "A"}, {"ph": 5, "name": "B"}, {"NAME": 1, "name": 2}]}
+    report = tf.blocks_as_text([table], limit=None)
+    assert "Incomplete Markdown" in report
+    assert "| – |  | A |" in report and "|  |  | B |" in report and "|  |  |  |" in report
+
+
+def test_export_allows_the_saved_depth_but_warns_beyond_it() -> None:
+    block = {"type": "table", "columns": ["Name"], "rows": [["Evidence"]]}
+    for _ in range(8):
+        block = {"type": "grid", "children": [block]}
+    assert "Evidence" not in tf.blocks_as_text([block])
+    assert "| Evidence |" in tf.blocks_as_text([block], limit=None)
+    beyond = {"type": "grid", "children": [block]}
+    assert "Incomplete Markdown" in tf.blocks_as_text([beyond], limit=None)
+
+
+def test_download_uses_the_first_nonblank_cell_string_before_scalar_fallbacks() -> None:
+    block = {"type": "table", "columns": [{"id": "n", "label": "Note"}, {"id": "s", "kind": "sources"}],
+             "rows": [{"n": {"text": "", "value": "  exact  "}, "s": [{"label": " ", "name": "  source  "}]},
+                      {"n": {"text": "\t", "label": "label", "value": "later"}},
+                      {"n": {"value": 0, "number": "annotation"}},
+                      {"n": {"text": " ", "value": 0}}, {"n": {"value": False}}]}
+    assert tf.blocks_as_text([block], limit=None).splitlines()[2:] == [
+        "|   exact   |   source   |", "| label |  |", "| annotation |  |", "| 0 |  |", "| No |  |"]
+
+
+def test_details_outside_parent_summaries_are_still_exported() -> None:
+    table = {"type": "table", "truncated": True, "columns": ["ID"], "rows": [[i] for i in range(1, 31)]}
+    first = [{"title": str(i)} for i in range(1, 13)]
+    last = {"title": "Last stop", "info": [table]}
+    groups = [{"items": first + [last]}] + [{"items": first}] * 13 + [{"items": [last]}]
+    photos = [{"url": "https://example.org/photo"} for _ in range(13)]
+    photos[-1].update({"caption": "Last photo", "info": [table]})
+    for block, count in [({"type": "list", "items": first + [last]}, 1),
+                         ({"type": "timeline", "groups": groups}, 2), ({"type": "images", "images": photos}, 1)]:
+        assert not importlib.import_module("hermes_genui.core.check").check_blocks([block])
+        chat = tf.blocks_as_text([block])
+        assert "Last" not in chat and "| 30 |" not in chat
+        report = tf.blocks_as_text([block], limit=None)
+        assert report.count("| 30 |") == report.count("Incomplete content") == count
+        assert "Last" in report and tf.blocks_as_text([block]) == chat
+
+
+def test_saved_details_do_not_depend_on_the_parent_renderer_recognising_an_alias() -> None:
+    table = {"type": "table", "columns": ["ID"], "rows": [["saved"]]}
+    event = {"title": "Later", "start": "10:00", "info": [table]}
+    blocks = [{"type": "timeline", "groups": [{"items": [{"title": "First", "info": [table]}]},
+                                              {"stops": [event]}]},
+              {"type": "calendar", "date": "2026-11-12", "items": [event]}]
+    assert not importlib.import_module("hermes_genui.core.check").check_blocks(blocks)
+    for block, count in zip(blocks, (2, 1), strict=True):
+        report = tf.blocks_as_text([block], limit=None)
+        assert "Later" in report and report.count("| saved |") == count
+
+
+def test_download_renders_detail_tables_once_with_warnings() -> None:
+    data = {"type": "table", "truncated": True, "columns": ["ID", "Note"],
+            "rows": [[i, "saved fragment"] for i in range(1, 31)]}
+    section = {"type": "section", "title": "Evidence", "children": [data]}
+    blocks = [{"type": "list", "items": [{"title": "Result", "info": [section]}]},
+              {"type": "stat", "label": "Count", "value": 30, "info": [data]}]
+    chat = tf.blocks_as_text(blocks)
+    assert "| 30 |" not in chat and "Incomplete" not in chat
+    report = tf.blocks_as_text(blocks, limit=None)
+    assert report.count("Incomplete content") == 2
+    assert report.count("| 30 | saved fragment |") == 2 and "more rows" not in report
+    assert tf.blocks_as_text(blocks) == chat
+
+
 def test_a_table_with_a_column_named_info_gives_no_details_lines():
     out = render({"type": "table", "columns": [{"id": "name", "label": "Stock"}, {"id": "info", "label": "Info"}],
                   "rows": [{"cells": {"name": {"text": "TCS"}, "info": {"text": "IT"}},

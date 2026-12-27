@@ -17,6 +17,18 @@ cases = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())
 request_block = {"type": "graph", "graph": cases["impact"]}
 
 
+def test_service_comparison(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "blocks"
+    monkeypatch.setattr(reports.store, "default_root", lambda: root)
+    monkeypatch.setattr(reports.store, "profile_stores", lambda: [])
+    graph = cases["multiples"]
+    request = {"blocks": [{"type": "graph", "graph": graph}]}
+    addr = stored_id(show(request))
+    assert reports.read(root, addr, revision=1).source.graph == graph
+    monkeypatch.setattr(tools.show_blocks.surface, "can_draw", lambda **kwargs: False)
+    assert show(request) == "\n\n".join(cases["multiplesText"])
+
+
 def test_show_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = tmp_path / "blocks"
     monkeypatch.setattr(reports.store, "default_root", lambda: root)
@@ -43,7 +55,24 @@ def test_graph_without_drawing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(reports.store, "default_root", lambda: tmp_path / "blocks")
     monkeypatch.setattr(tools.show_blocks.surface, "can_draw", lambda **kwargs: False)
     assert show({"blocks": [request_block]}) == "\n\n".join(cases["impactText"])
+    assert show({"blocks": [{"type": "graph", "graph": cases["order"]}]}) == "\n\n".join(cases["orderText"])
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("case", ["sequence", "violin", "sankey"])
+def test_graph_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    root = tmp_path / "blocks"
+    monkeypatch.setattr(reports.store, "default_root", lambda: root)
+    monkeypatch.setattr(reports.store, "profile_stores", lambda: [])
+    params = {"blocks": [{"type": "graph", "graph": cases[case]}]}
+    expected = "\n\n".join(cases[case + "Text"])
+    monkeypatch.setattr(tools.show_blocks.surface, "can_draw", lambda **kwargs: False)
+    assert show(params) == expected
+    assert not list(tmp_path.iterdir())
+    monkeypatch.setattr(tools.show_blocks.surface, "can_draw", lambda **kwargs: True)
+    result = show(params)
+    assert reports.read(root, stored_id(result), revision=1).source.graph == cases[case]
+    assert fallback.replace_tags(result.splitlines()[-1]) == expected
 
 
 def test_refused_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -52,7 +81,9 @@ def test_refused_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         {"blocks": [request_block], "target": "12345678"},
         {"blocks": [request_block, request_block]},
         {"blocks": [{**request_block, "extra": 1}]},
-        *({"blocks": [{"type": "graph", "graph": cases[key]}]} for key in ("series", "malformed", "unknown")),
+        *({"blocks": [{"type": "graph", "graph": cases[key]}]}
+          for key in ("series", "malformed", "unknown", "invalidSequence", "terminalExit",
+                      "invalidViolin", "invalidSankey")),
     ]:
         assert show(params).startswith("Not drawn")
     assert not list(tmp_path.iterdir())

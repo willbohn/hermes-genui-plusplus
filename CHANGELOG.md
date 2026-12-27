@@ -6,6 +6,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ### Added
 
+- [Uncertainty bands](core/graph.md#decide-whether-to-keep-frost-protection-on) show the reported range
+  around each estimate. Missing observations stay blank, and text readers get the bounds and units.
 - [Isolated build and installation checks](tests/isolated-install.md) for both renderers, plugin discovery and legacy calls.
 - [Report accessibility checks](tests/accessibility.md) compare a flow with its full text, even when drawing fails.
 - A [service comparison helper](core/coverage.md) shows coverage and gaps beside the finding. It withholds
@@ -16,13 +18,28 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   The [disabled-cost test](tests/disabled-cost.md) checks the stand-in photo tool against a build without it.
 - The [dependency appendix](tests/report-output.md) keeps labels literal in text, Markdown, CSV, and a local SVG.
   Its optional Mermaid diagram uses generated node IDs and a readable key.
+- A [visual export selector](tests/visual-formats.md) keeps verified graph text readable without a renderer.
+  It uses SVG for four-job self-loops that shrink Mermaid labels below 13 px at phone width.
+  Offline examples compare Mermaid, SVG, lossless WebP and PNG.
 - An experimental local reader can recover a dependency report's original graph and full table alongside later
   note edits. It warns and returns no source if it cannot verify the association. Legacy downloads are unchanged.
 - [Graph schema 2](core/graph.md) keeps job IDs separate from labels and missing readings separate from zero.
   Readings use strictly increasing UTC timestamps with hours `00` to `23`. Both board routes return verified
   data alongside ordinary text. Older readers can use the text alone.
+- [Violin plots](core/graph.md#investigate-slow-requests) show how two samples with the same median can differ.
+  Every group shows its count. Small or nearly constant samples keep the dots without a smoothed curve.
+- [Sankey diagrams](core/graph.md#audit-a-water-balance) show where volume went. Desktop, Webapp and
+  text readers report unmatched inflow and outflow separately, even when the overall totals agree.
+- [Sequence diagrams](core/graph.md#decide-whether-to-retry-a-lookup) show which attempt each service answered.
+  Desktop, Webapp and older text readers keep trace order when timestamps tie.
 - [Dependency boards](core/graph.md#decide-what-to-retry) show which jobs depend on a failed build.
   Desktop and standalone renderers distinguish cycles from shared dependencies and show the full source on request.
+- [State diagrams](core/graph.md#decide-whether-an-order-can-ship) show when an order returns to review,
+  stays there or reaches a terminal state. Older readers get each condition with its origin and destination.
+- [Small multiples](core/graph.md#compare-service-delays) show service readings on shared scales with coverage
+  beside each plot. Missing readings leave gaps and prevent a ranking. Mixed units are rejected.
+- [Gantt boards](core/graph.md#decide-when-to-book-a-second-rig) distinguish overlapping tasks from handoffs.
+  Both renderers and the text version keep milestone dates and the schedule's time zone.
 - [Structured table examples](tests/table-contract.md) define when to show a total, label a subtotal or withhold
   the amount.
 
@@ -38,6 +55,11 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   repair older boards with missing history.
 - Long table cells keep their saved text instead of stopping at the 500-unit preview. Expand or copy a cell
   with the keyboard. Open a collapsed section to see every row, or show all matching rows on a paged table.
+- Markdown keeps all saved table rows and long cells, even in details beyond the chat preview. Empty text
+  fields no longer hide a qualification saved under another name. The board and CSV keep numbers and
+  booleans in text columns. Downloads show the version and row scope. Markdown and CSV distinguish
+  keys such as `pH` and `PH` and keep notes even
+  when the text replaces a missing amount. CSV refuses ambiguous keys or a table with omitted rows or columns.
 
 ## 0.5.0 — details behind every item, and many more charts
 

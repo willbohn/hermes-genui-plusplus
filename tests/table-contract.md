@@ -59,6 +59,29 @@ signed numbers. JSON keeps the stored board, including the original inputs and a
 A `sources` column lists the row's sources once, followed by any separate sources in the cell.
 A local search changes only the on-screen result, not any of these files.
 
+Markdown also includes plain tables and tables in closed details. A plain object row matches exact keys first,
+so `pH` and `PH` stay separate. A case-insensitive match needs one key and one header. For ambiguous aliases,
+Markdown warns and CSV refuses the table. Text cells keep spaces, with escaped Markdown punctuation and
+numeric references for CR, LF and tab. Control and bidi marks are still removed.
+
+For a text cell, use the first nonblank string in `text`, `label`, `value`, then `number`. Keep its spaces.
+For example, `{"text":" ","value":"  pending  "}` must not turn into an empty cell. Source labels follow
+the same rule for `label`, `name`, then `title`. Check the saved details even when the parent summary ends
+early. A table on list item 13 must appear once in Markdown without opening that item.
+
+A distinct numeric cell `text` or `label` appears beside the amount or gap in Markdown and in an extra
+`<label> note` column after the data columns in CSV. Even `{"text":"100"}` without `value` or `number`
+keeps the note. For a gap without either annotation, the note uses the saved string itself or the first
+nonblank string in `value`, then `number`. For example, `{"value":"pending"}` gives `unreadable · pending`
+in Markdown and separate `unreadable` and `pending` fields in CSV. Repeated notes on the same cell appear
+once. Notes never change the calculation. The shared examples list expected `notes` in row order.
+JSON keeps the snapshot itself, not the current filter, external originals or version history.
+
+Run `python -m pytest -c tests/pytest.ini --rootdir=tests tests/test_export_chrome.py::TestBoardFiles`
+to check the actual files in Chromium. The 30-row case reads Markdown and JSON with the section closed,
+then all three files with a filter that hides the last row. The last cell ends in `FINAL QUALIFICATION`
+after more than 500 characters. CSV is only available while the table is mounted.
+
 The browser uses JavaScript numbers, not arbitrary-precision accounting. Displayed amounts can round to
 12 decimal places. Keep the original JSON when exact decimal strings matter.
 
