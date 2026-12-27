@@ -80,7 +80,18 @@ class SmallMultiples(TypedDict):
     source: str
 
 
-Graph = DependencyGraph | Series | SequenceGraph | SmallMultiples
+class SampleGroup(TypedDict):
+    label: str
+    values: list[int | float]
+
+
+class ViolinGraph(Header):
+    kind: Literal["violin"]
+    unit: str
+    groups: list[SampleGroup]
+
+
+Graph = DependencyGraph | Series | SequenceGraph | SmallMultiples | ViolinGraph
 Block = dict[str, object]
 
 
@@ -188,10 +199,51 @@ def _sequence(graph: SequenceGraph) -> list[str]:
     return lines
 
 
-def _series(graph: Series) -> list[str]:
-    unit, points = graph["unit"], graph["points"]
+def _check_unit(unit: str) -> None:
     if not isinstance(unit, str) or not re.fullmatch(r"[A-Za-z0-9%°][A-Za-z0-9%°./-]{0,19}", unit):
         raise ValueError("Expected one short unit")
+
+
+def _violin(graph: ViolinGraph) -> list[str]:
+    groups, unit = graph["groups"], graph["unit"]
+    _check_unit(unit)
+    if not isinstance(groups, list) or not 1 <= len(groups) <= 8:
+        raise ValueError("Expected 1 to 8 sample groups")
+    labels: set[str] = set()
+    lines: list[str] = []
+    for group in groups:
+        if not isinstance(group, dict) or set(group) != {"label", "values"}:
+            raise ValueError("Expected a group label and values")
+        label, values = _words(group["label"]), group["values"]
+        if label in labels:
+            raise ValueError("Duplicate group label")
+        labels.add(label)
+        if not isinstance(values, list) or len(values) > 24 or any(
+            type(v) not in (int, float) or abs(v) > 2**53 - 1 or not math.isfinite(v) for v in values
+        ):
+            raise ValueError("Expected up to 24 finite, safe samples per group")
+        n, distinct = len(values), len(set(values))
+        if not n:
+            mode = "No samples"
+        elif distinct == 1 and n > 1:
+            mode = "Raw points only (constant)"
+        elif n < 10:
+            mode = "Raw points only (small sample)"
+        elif distinct < 5:
+            mode = "Raw points only (few distinct values)"
+        else:
+            mode = "Gaussian density and raw points"
+        lines.append(f"Group: {label} (n={n}, {unit}): {mode}")
+        # Ten binary64 values, including exponents and separators, fit one legacy line.
+        for start in range(0, n, 10):
+            part = values[start:start + 10]
+            lines.append(f"Samples {start + 1}-{start + len(part)}: {', '.join(map(str, part))}")
+    return lines
+
+
+def _series(graph: Series) -> list[str]:
+    unit, points = graph["unit"], graph["points"]
+    _check_unit(unit)
     if not isinstance(points, list) or not 1 <= len(points) <= MAX_BLOCKS - 3:
         raise ValueError("Expected readings within the board limit")
     previous = ""
@@ -253,6 +305,8 @@ def project(raw: object) -> list[Block]:
         details = _dependencies(cast(DependencyGraph, raw))
     elif raw.get("kind") == "sequence" and set(raw) == common | {"actors", "events"}:
         details = _sequence(cast(SequenceGraph, raw))
+    elif raw.get("kind") == "violin" and set(raw) == common | {"unit", "groups"}:
+        details = _violin(cast(ViolinGraph, raw))
     elif raw.get("kind") == "series" and set(raw) == common | {"unit", "points"}:
         details = _series(cast(Series, raw))
     else:

@@ -29,7 +29,7 @@ Pass this request to `show_blocks` using its existing array of open objects:
 
 Use one graph on a fresh board without other options. This is a request to publish the whole board,
 not a block to nest or mix with other types. Text-only calls return the equivalent directly without saving.
-The request isn't advertised in the model menu. The tool draws `dependency`, `sequence` and `small_multiples`.
+The request isn't advertised in the model menu. The tool draws `dependency`, `sequence`, `small_multiples` and `violin`.
 
 Both renderers show one row per prerequisite or leaf. Follow each arrow to a dependent, then find its
 row by ID. Multiple arrows to `ship` mean multiple requirements, not multiple releases. **Full graph data**
@@ -62,6 +62,22 @@ fails before publication. Convert seconds to milliseconds before comparing.
 
 The optional visual exporter returns the full text with a warning for small multiples, not an image.
 
+## Investigate slow requests
+
+Pass `violin` from the [fixtures](../tests/fixtures/graphs.json) as `graph` in the request above.
+Steady and Split both have a median of 50 ms. Steady never exceeds 60 ms. Six of Split's twelve requests
+exceed the 70 ms budget, so investigate Split first. No Split request took 50 ms. Counting the dots
+or reading the ordered samples in **Full graph data** gives the same answer without interpreting a curve.
+Pilot has only three samples, Offline has none and Fixed has twelve identical readings.
+
+The dots share one horizontal scale. Close readings stack vertically without moving along that scale.
+Draw a curve only for at least 10 samples with at least 5 distinct values. These are display rules, not a
+significance test. Otherwise show the reason and just the points, or **No samples** for an empty group.
+For each eligible group, sum equal-weight Gaussian kernels with bandwidth one tenth of its observed range.
+Evaluate at 101 evenly spaced positions from minimum to maximum, divide by the largest result and mirror
+about the center line. Compare positions, not areas or peak heights. Smoothing can hide gaps or exaggerate
+clusters, especially with outliers. Use the raw samples for counts and thresholds.
+
 ## Publish from Python
 
 The internal Python producer calls `publish(root, graph)` in [dependency_report.py](dependency_report.py).
@@ -85,7 +101,7 @@ with TemporaryDirectory() as home:
 ## Schema 2
 
 [project](graph.py) validates and generates the fallback together. Supply exactly `schema` (integer 2), `kind`,
-`caveat`, `source` and the fields below. Supply `finding` for dependency, sequence and series only. Small multiples
+`caveat`, `source` and the fields below. Supply `finding` for dependency, sequence, violin and series. Small multiples
 compute the finding instead. The finding, qualifications and source are the first three visible text blocks.
 Do not supply a second copy of the fallback. The writer refuses unknown fields, kinds or versions before writing.
 
@@ -113,6 +129,10 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
   values and zero. An all-zero series on a zero-only scale sits in the middle. Each panel lists every reading.
   Set `comparable` to true only for the same measure, window and conditions. Only a unique positive increase
   with complete, comparable data can win. The producer owns labels, scope, qualifications and source attribution.
+- **violin** requires one `unit` as for series and 1 to 8 `groups`. Give each a unique plain `label` and
+  `values` with 0 to 24 observed numbers within the series limits. Preserve order, repeats and zeros.
+  The `invalidViolin` fixture includes `null`. Reject the request rather than silently changing the count.
+  Describe incomplete sampling in `caveat`. Each group uses a heading and one line per ten samples or part thereof.
 - **series** requires one `unit` and nonempty `points`. A point has `at` (a real UTC instant in
   `YYYY-MM-DDTHH:MM:SSZ`, strictly increasing, no ties) and `value`. The instant identifies the sample.
   Hours range from `00` to `23`. Write midnight as `00:00:00Z` on the new date, never `24:00:00Z` on the old one.
@@ -125,7 +145,7 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
 Each generated line, including its prefix, must fit the legacy 300-character text limit. Use printable text
 with single internal spaces and no leading or trailing whitespace. The validator rejects formatting characters
 (asterisk, underscore, backtick, tilde, square and angle brackets, backslash, ampersand and pipe) rather than
-changing the text. Small multiples group readings into lines. Other graphs use one line per actor, event, node, edge or reading.
+changing the text. Small multiples and violin plots group readings into lines. Other graphs use one line per actor, event, node, edge or reading.
 The board limit is 40 blocks. A short chat may
 still end with a preview notice. The board and Markdown keep all lines. Extend the discriminated union and
 projection for a new kind, not the storage layout. Change schema for incompatible meanings or projections.
@@ -186,5 +206,5 @@ a fresh address. If the source is invalid or missing, use a verified backup in i
 
 Run [the isolated checks](../tests/isolated-install.md) with `tests/core/test_graph.py` and
 `tests/test_standalone_graph.py` for migration failure, route parity and both shipped renderer entries.
-The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence and service fixtures in 0.5.0 and 0.4.1.
+The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence, violin and service fixtures in 0.5.0 and 0.4.1.
 These are browser and API controls, not installed-client sign-off.

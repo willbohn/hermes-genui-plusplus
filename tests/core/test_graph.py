@@ -13,6 +13,34 @@ text = importlib.import_module("hermes_genui.hooks.text_fallback").blocks_as_tex
 cases = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())
 
 
+def test_violin_boundaries(tmp_path: Path) -> None:
+    groups = [{"label": str(i), "values": values} for i, values in enumerate([
+        [0], list(range(9)), [0, 1, 2, 3] * 3, list(range(5)) * 2, [-1.2345678901234567e-300] * 24,
+    ])]
+    graph = {**cases["violin"], "groups": groups}
+    root = tmp_path / "blocks"
+    report = reports.read(root, reports.publish(root, graph), revision=1)
+    assert report.source.graph == graph
+    lines = text(report.board["blocks"]).splitlines()[::2]
+    assert [line.rsplit(": ", 1)[1] for line in lines if "(n=" in line] == [
+        "Raw points only (small sample)", "Raw points only (small sample)", "Raw points only (few distinct values)",
+        "Gaussian density and raw points", "Raw points only (constant)",
+    ]
+
+
+def test_violin_refusals(tmp_path: Path) -> None:
+    graph = cases["violin"]
+    group = graph["groups"][0]
+    invalid = [cases["invalidViolin"], {**graph, "unit": "two units"}, {**graph, "groups": []},
+               {**graph, "groups": [group, group]}, {**graph, "groups": [{**group, "count": 12}]}]
+    for values in [None, "12", [False], ["0"], [float("nan")], [float("inf")], [2**53], [1] * 25]:
+        invalid.append({**graph, "groups": [{**group, "values": values}]})
+    for bad in invalid:
+        with pytest.raises(ValueError):
+            reports.publish(tmp_path / "blocks", bad)
+    assert not list(tmp_path.iterdir())
+
+
 def test_sequence_refusals(tmp_path: Path) -> None:
     graph = cases["sequence"]
     actors, events = graph["actors"], graph["events"]

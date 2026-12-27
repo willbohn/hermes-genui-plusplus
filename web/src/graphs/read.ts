@@ -13,7 +13,10 @@ export type SmallMultiples = {
   schema: 2; kind: "small_multiples"; metric: string; comparable: boolean; caveat: string; source: string;
   schedule: string[]; panels: { service: string; unit: string; values: (number | null)[] }[];
 };
-export type Graph = Dependency | Sequence | SmallMultiples;
+export type Violin = Header & {
+  kind: "violin"; unit: string; groups: { label: string; values: number[] }[];
+};
+export type Graph = Dependency | Sequence | SmallMultiples | Violin;
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -112,10 +115,27 @@ function multiples(raw: Record<string, unknown>): raw is SmallMultiples {
   return true;
 }
 
+function violin(value: Record<string, unknown>): value is Violin {
+  const { groups, unit } = value;
+  if (Object.keys(value).length !== 7 || typeof unit !== "string" || !/^[A-Za-z0-9%°][A-Za-z0-9%°./-]{0,19}$/.test(unit) ||
+      !Array.isArray(groups) || !groups.length || groups.length > 8) return false;
+  const labels = new Set<string>();
+  for (const group of groups) {
+    if (!record(group) || Object.keys(group).length !== 2 || !words(group.label) || labels.has(group.label) ||
+        !Array.isArray(group.values) || group.values.length > 24) return false;
+    labels.add(group.label);
+    for (const sample of group.values) {
+      if (!Number.isFinite(sample) || Math.abs(sample) > Number.MAX_SAFE_INTEGER) return false;
+    }
+  }
+  return true;
+}
+
 export function readGraph(raw: unknown): Graph | undefined {
   if (!record(raw) || raw.schema !== 2 || !words(raw.caveat) || !words(raw.source)) return;
   if (raw.kind === "small_multiples" && multiples(raw)) return raw;
   if (!words(raw.finding)) return;
+  if (raw.kind === "violin" && violin(raw)) return raw;
   if (raw.kind === "sequence" && sequence(raw)) return raw;
   if (raw.kind === "dependency" && dependency(raw)) return raw;
 }

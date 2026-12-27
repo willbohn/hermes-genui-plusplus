@@ -192,7 +192,7 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
             cases = json.loads((REPO / "tests/fixtures/graphs.json").read_bytes())
             for key, expected in (
                 ("valid", "fallback"), ("impact", "impactText"), ("sequence", "sequenceText"),
-                ("multiples", "multiplesText"),
+                ("multiples", "multiplesText"), ("violin", "violinText"),
             ):
                 graph_id = reports.publish(root, cases[key])
                 legacy = http.get(f"/blocks/{graph_id}").json()
