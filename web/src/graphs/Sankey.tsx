@@ -27,7 +27,7 @@ export function SankeyDiagram({ graph: { stages, flows, unit } }: { graph: Sanke
               if (!flow?.value) continue;
               const width = flow.value * scale, y = ends[j];
               ribbons.push(
-                <path key={`${node.id}:${target.id}`} fill="var(--hb-accent-ink)" opacity={.55 + .35 * (j % 2)}
+                <path key={`${node.id}:${target.id}`} fill="var(--hb-accent-ink)" opacity={j % 2 ? 1 : .7}
                   d={`M${x} 0 h${width} C${x + width} 50 ${y + width} 50 ${y + width} 100 h${-width} C${y} 50 ${x} 50 ${x} 0Z`}>
                   <title>{`${node.id} to ${target.id}: ${flow.value} ${unit}`}</title>
                 </path>,

@@ -20,7 +20,7 @@ export function SequenceDiagram({ graph: { actors, events } }: { graph: Sequence
               <span>{`Event ${index + 1} (${id}) ${at}: ${sender} to ${receiver}, ${relation}: ${label}`}</span>
               <svg width="100%" height="24" aria-hidden="true">
                 {actors.map((actor, i) => (
-                  <rect key={actor.id} x={center(i)} width="1" height="24" fill="currentColor" opacity=".45" />
+                  <rect key={actor.id} x={center(i)} width="1" height="24" fill="currentColor" opacity=".6" />
                 ))}
                 <line x1={center(from)} x2={center(to)} y1="12" y2="12" stroke="currentColor" strokeWidth="2"
                   strokeDasharray={event.type === "response" ? "5 3" : undefined} />

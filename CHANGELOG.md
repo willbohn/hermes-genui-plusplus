@@ -47,6 +47,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ### Fixed
 
+- Closing an expanded board brings its button back into view in chat. Sequence arrows line up with their
+  actors even inside indented messages. Sequence guides and Sankey ribbons have stronger contrast.
 - Structured tables keep flat and nested amounts together. Chat, the board and Markdown now show $3,000
   for $1,200 plus $1,800. Partial results name the omissions, and conflicting values withhold the amount.
   CSV headers include units, and numeric gaps no longer erase rows. The board matches exact label keys

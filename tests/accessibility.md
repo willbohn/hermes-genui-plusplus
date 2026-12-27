@@ -57,7 +57,11 @@ not a pass from another client or from the browser control.
 3. Open the named full data control with one click, then repeat by keyboard with Enter or Space. Inspect the
    accessible name, role and expanded state. Verify all rows, including the last one, and the source. For dialogs,
    require focus inside on open, Tab containment for modal dialogs, and Escape closing only the top layer.
-   Focus must return to the exact opener. Inline disclosures keep focus on their button when toggled.
+   Open **Full graph data** in the expanded board before pressing Escape. Once chat settles, the exact
+   opener must have focus and be visible. Hit-test its center to catch sticky headers and automatic scrolling
+   to the end of the reply. Inline disclosures keep focus on their button when toggled.
+   Compare sequence shafts and tips with actor centers in both views, including host list indentation.
+   Composite guide and ribbon opacity over each actual background before measuring contrast.
 4. Repeat with the drawing unavailable. Require a readable notice and the same facts without the visual.
    On a text-only surface, verify the equivalent directly, without a link back to a working renderer.
 

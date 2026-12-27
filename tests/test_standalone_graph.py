@@ -134,7 +134,8 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         elif case == "sequence":
             # Both clients indent Markdown lists and their individual items.
             cdp.js("""document.head.appendChild(document.createElement('style')).textContent =
-              'body .hb-blocks ol {padding-inline-start:18px} body .hb-blocks li {padding-inline-start:2px}'""")
+              ':root[class] body #hb-standalone-root ol {padding-inline-start:18px}' +
+              ':root[class] body #hb-standalone-root li {padding-inline-start:2px}'""")
             check_sequence(cdp, size)
         elif case == "order":
             check_order(cdp, size)
@@ -172,7 +173,9 @@ def check_board_return(cdp: CDP) -> None:
     wait_js(cdp, "!document.querySelector('.hb-graph-data')")
     cdp.js("""(() => {
       const chat = document.querySelector('#hb-standalone-root');
-      chat.style.cssText = 'height:400px;overflow:auto';
+      chat.dataset.slot = 'aui_thread-viewport';
+      if (innerWidth > 400) chat.style.setProperty('--composer-measured-height', '140px');
+      chat.style.cssText += ';height:400px;overflow:auto';
       const header = document.createElement('div');
       header.style.cssText = 'position:sticky;top:0;height:60px;margin-bottom:500px;z-index:2';
       chat.prepend(header);
@@ -184,14 +187,36 @@ def check_board_return(cdp: CDP) -> None:
     wait_js(cdp, "document.activeElement.matches('.hb-overlay-close')")
     cdp.key("Tab", "Tab", 9)
     assert cdp.js("document.activeElement.matches('.hb-graph-toggle')")
+    assert cdp.js("document.activeElement.getBoundingClientRect().bottom <= innerHeight - 140")
     cdp.key(" ", "Space", 32)
     wait_js(cdp, "!!document.querySelector('.hb-board-overlay .hb-graph-data')")
-    cdp.js("document.querySelector('#hb-standalone-root').scrollTop = 550")
+    # The thread follows new content unless it sees deliberate navigation on the scroll event.
+    cdp.js("""(() => {
+      const chat = document.querySelector('#hb-standalone-root');
+      chat.scrollTop = 550;
+      const observer = new MutationObserver(() => {
+        if (!chat.querySelector('.hb-board-overlay')) {
+          observer.disconnect();
+          requestAnimationFrame(() => requestAnimationFrame(() => { chat.scrollTop = chat.scrollHeight; }));
+        }
+      });
+      observer.observe(chat, { subtree: true, childList: true });
+      chat.addEventListener('scroll', () => {
+        if (!chat.hasAttribute('data-timeline-jumping')) chat.scrollTop = 550;
+      });
+    })()""")
     cdp.key("Escape", "Escape", 27)
     wait_js(cdp, "!document.querySelector('.hb-board-overlay') && document.activeElement === expandButton")
+    cdp.js("""(() => {
+      let frames = 6;
+      function tick() { if (--frames) requestAnimationFrame(tick); else window.settled = true; }
+      requestAnimationFrame(tick);
+    })()""")
+    wait_js(cdp, "window.settled")
     assert cdp.js("""(() => {
       const r = expandButton.getBoundingClientRect();
-      return expandButton.contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2));
+      return !expandButton.closest('[data-timeline-jumping]') &&
+        expandButton.contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2));
     })()""")
 
 

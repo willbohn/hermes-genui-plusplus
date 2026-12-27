@@ -375,7 +375,7 @@ function SankeyDiagram({ graph: { stages, flows, unit } }) {
                 "path",
                 {
                   fill: "var(--hb-accent-ink)",
-                  opacity: 0.55 + 0.35 * (j % 2),
+                  opacity: j % 2 ? 1 : 0.7,
                   d: `M${x} 0 h${width} C${x + width} 50 ${y + width} 50 ${y + width} 100 h${-width} C${y} 50 ${x} 50 ${x} 0Z`,
                   children: /* @__PURE__ */ jsx3("title", { children: `${node.id} to ${target.id}: ${flow.value} ${unit}` })
                 },
@@ -414,7 +414,7 @@ function SequenceDiagram({ graph: { actors, events } }) {
       return /* @__PURE__ */ jsxs4("li", { children: [
         /* @__PURE__ */ jsx4("span", { children: `Event ${index + 1} (${id}) ${at2}: ${sender} to ${receiver}, ${relation}: ${label2}` }),
         /* @__PURE__ */ jsxs4("svg", { width: "100%", height: "24", "aria-hidden": "true", children: [
-          actors.map((actor, i) => /* @__PURE__ */ jsx4("rect", { x: center(i), width: "1", height: "24", fill: "currentColor", opacity: ".45" }, actor.id)),
+          actors.map((actor, i) => /* @__PURE__ */ jsx4("rect", { x: center(i), width: "1", height: "24", fill: "currentColor", opacity: ".6" }, actor.id)),
           /* @__PURE__ */ jsx4(
             "line",
             {
@@ -15172,10 +15172,18 @@ function BlockTag({ id, streaming, load }) {
       alive = false;
     };
   }, [address, id, validId, role, refresh, viewing]);
+  const returning = useRef28(false);
   const close = () => {
+    returning.current = true;
     setExpanded(false);
-    expandRef.current?.focus();
   };
+  useLayoutEffect14(() => {
+    if (expanded || !returning.current) return;
+    returning.current = false;
+    const opener = expandRef.current;
+    if (!opener) return;
+    opener.focus({ preventScroll: true });
+  }, [expanded]);
   useEffect15(() => {
     if (expanded) closeRef.current?.focus();
   }, [expanded]);
@@ -15220,54 +15228,66 @@ function BlockTag({ id, streaming, load }) {
   if (state2.kind === "loading") return /* @__PURE__ */ jsx94(Note, { text: "drawing\u2026", pulse: true });
   if (state2.kind === "failed") return null;
   return /* @__PURE__ */ jsxs84(BlockActions.Provider, { value: { ...actions, blockId: id }, children: [
-    /* @__PURE__ */ jsxs84("div", { className: "hb-tag", ref: tagRef, ...chrome.bind, children: [
-      /* @__PURE__ */ jsx94(
-        "button",
-        {
-          ref: expandRef,
-          type: "button",
-          className: "hb-expand",
-          "aria-label": "Expand board",
-          "aria-haspopup": "dialog",
-          onClick: () => setExpanded(true),
-          children: /* @__PURE__ */ jsx94(IconExpand, {})
-        }
-      ),
-      !expanded && chrome.menu,
-      /* @__PURE__ */ jsxs84(
-        "div",
-        {
-          ref: hostRef,
-          className: expanded ? "hb-board-host hb-board-overlay" : "hb-board-host",
-          ...expanded ? { role: "dialog", "aria-modal": "true", "aria-label": "Expanded board" } : {},
-          onClick: expanded ? (e) => e.target === e.currentTarget && close() : void 0,
-          children: [
-            expanded && /* @__PURE__ */ jsx94(
-              "button",
-              {
-                ref: closeRef,
-                type: "button",
-                className: "hb-overlay-close",
-                "aria-label": "Close expanded board",
-                onClick: close,
-                children: /* @__PURE__ */ jsx94(IconClose, {})
-              }
-            ),
-            /* @__PURE__ */ jsx94(
-              Blocks,
-              {
-                blocks: state2.blocks,
-                graph: state2.graph,
-                boardAlign: state2.align,
-                boardTextAlign: state2.textAlign,
-                boardFollowUps: state2.followUps
-              }
-            )
-          ]
-        }
-      ),
-      !expanded && chrome.layer
-    ] }),
+    /* @__PURE__ */ jsxs84(
+      "div",
+      {
+        className: "hb-tag",
+        ref: tagRef,
+        ...chrome.bind,
+        onFocusCapture: (e) => revealControl(e.target),
+        onClickCapture: (e) => {
+          if (e.target instanceof HTMLElement && e.target.matches(".hb-graph-toggle")) revealControl(e.target);
+        },
+        children: [
+          /* @__PURE__ */ jsx94(
+            "button",
+            {
+              ref: expandRef,
+              type: "button",
+              className: "hb-expand",
+              "aria-label": "Expand board",
+              "aria-haspopup": "dialog",
+              onClick: () => setExpanded(true),
+              children: /* @__PURE__ */ jsx94(IconExpand, {})
+            }
+          ),
+          !expanded && chrome.menu,
+          /* @__PURE__ */ jsxs84(
+            "div",
+            {
+              ref: hostRef,
+              className: expanded ? "hb-board-host hb-board-overlay" : "hb-board-host",
+              ...expanded ? { role: "dialog", "aria-modal": "true", "aria-label": "Expanded board" } : {},
+              onClick: expanded ? (e) => e.target === e.currentTarget && close() : void 0,
+              children: [
+                expanded && /* @__PURE__ */ jsx94(
+                  "button",
+                  {
+                    ref: closeRef,
+                    type: "button",
+                    className: "hb-overlay-close",
+                    "aria-label": "Close expanded board",
+                    onClick: close,
+                    children: /* @__PURE__ */ jsx94(IconClose, {})
+                  }
+                ),
+                /* @__PURE__ */ jsx94(
+                  Blocks,
+                  {
+                    blocks: state2.blocks,
+                    graph: state2.graph,
+                    boardAlign: state2.align,
+                    boardTextAlign: state2.textAlign,
+                    boardFollowUps: state2.followUps
+                  }
+                )
+              ]
+            }
+          ),
+          !expanded && chrome.layer
+        ]
+      }
+    ),
     (live.version != null || live.links) && /* @__PURE__ */ jsx94(
       LiveRow,
       {
@@ -15281,6 +15301,30 @@ function BlockTag({ id, streaming, load }) {
       }
     )
   ] });
+}
+function revealControl(control) {
+  if (!control.matches(".hb-expand, .hb-export, .hb-graph-toggle")) return;
+  const thread = control.closest('[data-slot="aui_thread-viewport"]');
+  const modal = control.closest(".hb-board-overlay");
+  function reveal() {
+    if (document.activeElement !== control || !control.scrollIntoView) return;
+    const box = control.getBoundingClientRect();
+    if (control.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))) return;
+    if (!modal && thread && !thread.hasAttribute("data-timeline-jumping")) {
+      thread.dataset.timelineJumping = "hb-expand";
+      requestAnimationFrame(() => {
+        if (thread.dataset.timelineJumping === "hb-expand") delete thread.dataset.timelineJumping;
+      });
+    }
+    control.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+  }
+  let frames = modal || !thread ? 1 : 4;
+  function settle() {
+    if (document.activeElement !== control) return;
+    if (--frames) requestAnimationFrame(settle);
+    else reveal();
+  }
+  requestAnimationFrame(settle);
 }
 function tabbableIn(root) {
   const laidOut = root.getClientRects().length > 0;
@@ -16630,7 +16674,84 @@ function PromptSlot({ store: store2, ...rest }) {
 }
 
 // src/graphs/graph.css
-var graph_default = '/* Labels wrap in place. Each arrow occupies its own column, even at double text size. */\n.hb-dependency, .hb-state-diagram, .hb-graph-data, .hb-graph-toggle { overflow-wrap: anywhere; min-width: 0; }\n.hb-dependency, .hb-state-diagram { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5em; }\n.hb-branch { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; }\n.hb-job, .hb-dependent span { padding: .4em; border-radius: .5em; background: var(--hb-well); }\n.hb-job { border: 1px solid var(--hb-line); }\n.hb-job[data-failed=true] { border: 2px solid currentColor; background: var(--hb-accent-soft); }\n.hb-branches { display: grid; gap: .25em; text-align: center; }\n.hb-dependent { display: grid; grid-template-columns: 1.6em minmax(0, 1fr); align-items: center; text-align: left; }\n.hb-dependent svg, .hb-state-diagram svg { width: 100%; }\n.hb-state-diagram section { border: 1px solid var(--hb-line); border-radius: .5em; padding: .5em; }\n.hb-state-diagram section[data-terminal=true] { border: 3px double currentColor; }\n.hb-state-diagram h4 { margin: 0; font-size: inherit; }\n.hb-state-diagram ul { list-style: none; margin: .4em 0 0; padding: 0; display: grid; gap: .25em; }\n.hb-state-diagram li { display: grid; grid-template-columns: minmax(0, 1fr) 1.6em minmax(0, 1fr); align-items: center; }\n.hb-state-diagram li b { background: var(--hb-well); border-radius: .4em; padding: .35em; margin-left: .3em; }\n.hb-sankey { min-width: 0; overflow-wrap: anywhere; }\n.hb-sankey-stage { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); text-align: center; }\n.hb-sankey-stage strong { background: var(--hb-well); border-radius: .3em; padding-block: .2em; }\n.hb-sankey svg { display: block; width: 100%; height: 5em; }\n.hb-sequence { min-width: 0; overflow-wrap: anywhere; }\n.hb-actors { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); text-align: center; }\n.hb-actors strong { margin: 0 .1em; background: var(--hb-well); border-radius: .35em; }\n.hb-sequence ol { list-style: none; margin: 0; padding: 0; }\n.hb-sequence li { padding-top: .5em; border-bottom: 1px solid var(--hb-line); }\n.hb-sequence svg { display: block; }\n.hb-multiples {\n  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19em), 1fr)); gap: .75em;\n  overflow-wrap: anywhere;\n}\n.hb-multiple {\n  min-width: 0; padding: .75em; border: 1px solid var(--hb-line); border-radius: .6em;\n  /* A wrapped warning must not move one plot down relative to its neighbours. */\n  display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: .25em;\n  font-variant-numeric: tabular-nums;\n}\n.hb-multiple svg {\n  display: block; width: 100%; height: 6em; overflow: visible; margin: .75em 0 2em;\n  background: var(--hb-well); box-shadow: 0 1px var(--hb-line), 0 -1px var(--hb-line);\n}\n.hb-multiple ol { margin: 0; padding-inline-start: 2em; list-style: decimal; }\n.hb-violin { min-width: 0; overflow-wrap: anywhere; }\n.hb-violin section { padding: .6em 5px; border-bottom: 1px solid var(--hb-line); }\n.hb-violin svg { display: block; overflow: visible; }\n.hb-violin-scale { display: flex; gap: 1em; justify-content: space-between; }\n.hb-violin-scale span:only-child { margin: auto; }\n.hb-graph-data { white-space: pre-wrap; font-size: inherit; }\n.hb-graph-toggle {\n  align-self: flex-start; max-width: 100%; color: inherit; background: var(--hb-well); font: inherit;\n  border: 1px solid currentColor; border-radius: .5em; padding: .4em .7em; cursor: pointer;\n}\n.hb-graph-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }\n\n.hb-uncertainty { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }\n.hb-observation { margin-top: .75em; }\n.hb-band-track { position: relative; margin: .3em .6em; height: 1em; }\n.hb-band, .hb-estimate { position: absolute; top: 50%; background: currentColor; }\n.hb-band { height: .45em; transform: translateY(-50%); }\n.hb-band::before, .hb-band::after {\n  content: ""; position: absolute; top: -.2em; height: .85em; border-left: 2px solid currentColor;\n}\n.hb-band::before { left: 0; }\n.hb-band::after { right: 0; }\n.hb-estimate {\n  box-sizing: border-box; width: 1em; height: 1em; border-radius: 50%; border: .13em solid var(--hb-well);\n  transform: translate(-50%, -50%);\n}\n/* The same day always lands at the same x, including a diamond at either endpoint. */\n.hb-gantt { display: grid; gap: .5em; min-width: 0; overflow-wrap: anywhere; padding-inline: .6em; }\n.hb-gantt-axis { display: flex; justify-content: space-between; gap: .5em; }\n.hb-gantt-axis span:last-child { text-align: right; }\n.hb-gantt-row { border-top: 1px solid var(--hb-line); padding-top: .4em; }\n.hb-gantt-track { position: relative; height: .7em; margin-block: .4em; background: var(--hb-well); }\n.hb-gantt-track span { position: absolute; height: 100%; background: currentColor; }\n.hb-gantt-milestone { width: .7em; transform: translateX(-50%) rotate(45deg); }\n';
+var graph_default = `/* Labels wrap in place. Each arrow occupies its own column, even at double text size. */
+.hb-dependency, .hb-state-diagram, .hb-graph-data, .hb-graph-toggle { overflow-wrap: anywhere; min-width: 0; }
+.hb-dependency, .hb-state-diagram { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5em; }
+.hb-branch { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; }
+.hb-job, .hb-dependent span { padding: .4em; border-radius: .5em; background: var(--hb-well); }
+.hb-job { border: 1px solid var(--hb-line); }
+.hb-job[data-failed=true] { border: 2px solid currentColor; background: var(--hb-accent-soft); }
+.hb-branches { display: grid; gap: .25em; text-align: center; }
+.hb-dependent { display: grid; grid-template-columns: 1.6em minmax(0, 1fr); align-items: center; text-align: left; }
+.hb-dependent svg, .hb-state-diagram svg { width: 100%; }
+.hb-state-diagram section { border: 1px solid var(--hb-line); border-radius: .5em; padding: .5em; }
+.hb-state-diagram section[data-terminal=true] { border: 3px double currentColor; }
+.hb-state-diagram h4 { margin: 0; font-size: inherit; }
+.hb-state-diagram ul { list-style: none; margin: .4em 0 0; padding: 0; display: grid; gap: .25em; }
+.hb-state-diagram li { display: grid; grid-template-columns: minmax(0, 1fr) 1.6em minmax(0, 1fr); align-items: center; }
+.hb-state-diagram li b { background: var(--hb-well); border-radius: .4em; padding: .35em; margin-left: .3em; }
+.hb-sankey { min-width: 0; overflow-wrap: anywhere; }
+.hb-sankey-stage { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); text-align: center; }
+.hb-sankey-stage strong { background: var(--hb-well); border-radius: .3em; padding-block: .2em; }
+.hb-sankey svg { display: block; width: 100%; height: 5em; }
+.hb-sequence { min-width: 0; overflow-wrap: anywhere; }
+.hb-actors { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); text-align: center; }
+.hb-actors strong { margin: 0 .1em; background: var(--hb-well); border-radius: .35em; }
+/* Chat indents both list levels. Keep the event SVGs on the actors' coordinate grid. */
+.hb-sequence ol { list-style: none; margin: 0; padding: 0; }
+.hb-sequence > ol, .hb-sequence > ol > li { padding-inline: 0 !important; }
+.hb-sequence li { padding-top: .5em; border-bottom: 1px solid var(--hb-line); }
+.hb-sequence svg { display: block; }
+.hb-multiples {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19em), 1fr)); gap: .75em;
+  overflow-wrap: anywhere;
+}
+.hb-multiple {
+  min-width: 0; padding: .75em; border: 1px solid var(--hb-line); border-radius: .6em;
+  /* A wrapped warning must not move one plot down relative to its neighbours. */
+  display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: .25em;
+  font-variant-numeric: tabular-nums;
+}
+.hb-multiple svg {
+  display: block; width: 100%; height: 6em; overflow: visible; margin: .75em 0 2em;
+  background: var(--hb-well); box-shadow: 0 1px var(--hb-line), 0 -1px var(--hb-line);
+}
+.hb-multiple ol { margin: 0; padding-inline-start: 2em; list-style: decimal; }
+.hb-violin { min-width: 0; overflow-wrap: anywhere; }
+.hb-violin section { padding: .6em 5px; border-bottom: 1px solid var(--hb-line); }
+.hb-violin svg { display: block; overflow: visible; }
+.hb-violin-scale { display: flex; gap: 1em; justify-content: space-between; }
+.hb-violin-scale span:only-child { margin: auto; }
+.hb-graph-data { white-space: pre-wrap; font-size: inherit; }
+.hb-graph-toggle {
+  align-self: flex-start; max-width: 100%; color: inherit; background: var(--hb-well); font: inherit;
+  border: 1px solid currentColor; border-radius: .5em; padding: .4em .7em; cursor: pointer;
+}
+.hb-graph-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+.hb-uncertainty { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.hb-observation { margin-top: .75em; }
+.hb-band-track { position: relative; margin: .3em .6em; height: 1em; }
+.hb-band, .hb-estimate { position: absolute; top: 50%; background: currentColor; }
+.hb-band { height: .45em; transform: translateY(-50%); }
+.hb-band::before, .hb-band::after {
+  content: ""; position: absolute; top: -.2em; height: .85em; border-left: 2px solid currentColor;
+}
+.hb-band::before { left: 0; }
+.hb-band::after { right: 0; }
+.hb-estimate {
+  box-sizing: border-box; width: 1em; height: 1em; border-radius: 50%; border: .13em solid var(--hb-well);
+  transform: translate(-50%, -50%);
+}
+/* The same day always lands at the same x, including a diamond at either endpoint. */
+.hb-gantt { display: grid; gap: .5em; min-width: 0; overflow-wrap: anywhere; padding-inline: .6em; }
+.hb-gantt-axis { display: flex; justify-content: space-between; gap: .5em; }
+.hb-gantt-axis span:last-child { text-align: right; }
+.hb-gantt-row { border-top: 1px solid var(--hb-line); padding-top: .4em; }
+.hb-gantt-track { position: relative; height: .7em; margin-block: .4em; background: var(--hb-well); }
+.hb-gantt-track span { position: absolute; height: 100%; background: currentColor; }
+.hb-gantt-milestone { width: .7em; transform: translateX(-50%) rotate(45deg); }
+`;
 
 // src/styles/tokens.css
 var tokens_default = `/* Hermes GenUI: every class starts with hb- so nothing leaks into the app.
@@ -16995,6 +17116,11 @@ var blockTag_default = `/* The block tag's own states */
   padding: 32px;
   background: rgba(0, 0, 0, 0.82);
   animation: hb-appear 0.18s ease-out;
+}
+/* The composer paints over fixed descendants of the thread. Portal shells without
+   a published dock height still need room for the last control and data line. */
+[data-slot="aui_thread-viewport"] .hb-board-overlay {
+  padding-bottom: calc(32px + min(35vh, var(--composer-measured-height, 16vh)));
 }
 /* The wider container, in the ONE shipped rule: the expanded board box is a single element \u2014 it sheds the
    reading cap and its margin (folded into the panel's own padding) and carries the paper of its own accord.

@@ -169,6 +169,11 @@
   background: rgba(0, 0, 0, 0.82);
   animation: hb-appear 0.18s ease-out;
 }
+/* The composer paints over fixed descendants of the thread. Portal shells without
+   a published dock height still need room for the last control and data line. */
+[data-slot="aui_thread-viewport"] .hb-board-overlay {
+  padding-bottom: calc(32px + min(35vh, var(--composer-measured-height, 16vh)));
+}
 /* The wider container, in the ONE shipped rule: the expanded board box is a single element — it sheds the
    reading cap and its margin (folded into the panel's own padding) and carries the paper of its own accord.
    The caps are .hb-blocks > X rules, scoped to the blocks themselves — this selector reaches none of them. */
