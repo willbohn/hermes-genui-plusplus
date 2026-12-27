@@ -4,6 +4,7 @@ import { DependencyDiagram } from "./Dependency";
 import { StateDiagram } from "./StateDiagram";
 import { SequenceDiagram } from "./Sequence";
 import { ServicePanels } from "./ServicePanels";
+import { UncertaintyDiagram } from "./Uncertainty";
 import type { Graph } from "./read";
 
 export function Diagram({ graph }: { graph: Graph }) {
@@ -12,6 +13,7 @@ export function Diagram({ graph }: { graph: Graph }) {
     case "sequence": return <SequenceDiagram graph={graph} />;
     case "small_multiples": return <ServicePanels graph={graph} />;
     case "dependency": return <DependencyDiagram graph={graph} />;
+    case "uncertainty": return <UncertaintyDiagram graph={graph} />;
   }
 }
 

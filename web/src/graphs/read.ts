@@ -16,7 +16,15 @@ export type SmallMultiples = {
   schema: 2; kind: "small_multiples"; metric: string; comparable: boolean; caveat: string; source: string;
   schedule: string[]; panels: { service: string; unit: string; values: (number | null)[] }[];
 };
-export type Graph = Dependency | Sequence | SmallMultiples | StateGraph;
+type Estimate = { at: string } & (
+  | { value: number; lower: number; upper: number }
+  | { value: number | null; lower: null; upper: null }
+);
+export type Uncertainty = Header & {
+  kind: "uncertainty";
+  unit: string; bounds: string; points: Estimate[];
+};
+export type Graph = Dependency | Sequence | SmallMultiples | Uncertainty | StateGraph;
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -134,6 +142,26 @@ function multiples(raw: Record<string, unknown>): raw is SmallMultiples {
   return true;
 }
 
+function reading(value: unknown): value is number {
+  return typeof value === "number" && Math.abs(value) <= Number.MAX_SAFE_INTEGER;
+}
+
+function uncertainty(raw: Record<string, unknown>): raw is Uncertainty {
+  const { unit, bounds, points } = raw;
+  if (Object.keys(raw).length !== 8 || typeof unit !== "string" || !/^[A-Za-z0-9%°][A-Za-z0-9%°./-]{0,19}$/.test(unit) ||
+      !words(bounds) || !Array.isArray(points) || !points.length || points.length > 36) return false;
+  let previous = "";
+  for (const point of points) {
+    if (!record(point) || Object.keys(point).length !== 4) return false;
+    const { at, value, lower, upper } = point;
+    if (!instant(at) || at <= previous) return false;
+    previous = at;
+    if (lower === null && upper === null && (value === null || reading(value))) continue;
+    if (!reading(lower) || !reading(value) || !reading(upper) || lower > value || value > upper) return false;
+  }
+  return true;
+}
+
 export function readGraph(raw: unknown): Graph | undefined {
   if (!record(raw) || raw.schema !== 2 || !words(raw.caveat) || !words(raw.source)) return;
   if (raw.kind === "small_multiples" && multiples(raw)) return raw;
@@ -141,4 +169,5 @@ export function readGraph(raw: unknown): Graph | undefined {
   if (raw.kind === "state" && state(raw)) return raw;
   if (raw.kind === "sequence" && sequence(raw)) return raw;
   if (raw.kind === "dependency" && dependency(raw)) return raw;
+  if (raw.kind === "uncertainty" && uncertainty(raw)) return raw;
 }
