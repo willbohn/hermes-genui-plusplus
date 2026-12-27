@@ -6,6 +6,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ### Added
 
+- [Uncertainty bands](core/graph.md#decide-whether-to-keep-frost-protection-on) show the reported range
+  around each estimate. Missing observations stay blank, and text readers get the bounds and units.
 - [Isolated build and installation checks](tests/isolated-install.md) for both renderers, plugin discovery and legacy calls.
 - [Report accessibility checks](tests/accessibility.md) compare a flow with its full text, even when drawing fails.
 - A [service comparison helper](core/coverage.md) shows coverage and gaps beside the finding. It withholds

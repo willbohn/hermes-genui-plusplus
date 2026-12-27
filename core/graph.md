@@ -29,7 +29,7 @@ Pass this request to `show_blocks` using its existing array of open objects:
 
 Use one graph on a fresh board without other options. This is a request to publish the whole board,
 not a block to nest or mix with other types. Text-only calls return the equivalent directly without saving.
-The request isn't advertised in the model menu. The tool draws `dependency`, `sequence`, `small_multiples` and `gantt`.
+The request isn't advertised in the model menu. The tool draws `dependency`, `sequence`, `small_multiples`, `uncertainty` and `gantt`.
 
 Both renderers show one row per prerequisite or leaf. Follow each arrow to a dependent, then find its
 row by ID. Multiple arrows to `ship` mean multiple requirements, not multiple releases. **Full graph data**
@@ -72,6 +72,18 @@ That answers which service slowed down most, not whether the release caused it. 
 fails before publication. Convert seconds to milliseconds before comparing.
 
 The optional visual exporter returns the full text with a warning for small multiples, not an image.
+
+## Decide whether to keep frost protection on
+
+The [synthetic forecast](../tests/fixtures/uncertainty.json) gives an estimate of 0.5 °C at 03:00 UTC.
+The 10th and 90th percentiles are −2 °C and 2 °C. Keep frost protection on if the forecast range includes
+freezing. The estimate alone would miss the risk. The missing 02:00 forecast tells us nothing about that hour.
+
+Use the fixture's `valid` object as `graph` in the request above. Desktop and the Webapp draw a dot for each
+estimate and a separate band for each reported interval on one scale. Row spacing does not measure time.
+At 04:00 all three values are zero. At 05:00 the dot has no band. The labels distinguish these cases even
+when a narrow band fits under the dot. **Full graph data** includes every timestamp and the original JSON.
+The portable visual selector returns the complete text and a warning instead of a bounds-free series image.
 
 ## Publish from Python
 
@@ -141,6 +153,12 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
   case-sensitive token such as `ms` or `kg/s`, not a conversion request. Use 1–20 ASCII letters, digits,
   `%` or `°`, also allowing dot, slash and hyphen after the first character. Convert to a common unit before
   publication or keep incomparable series apart. This format does not encode calendar intervals or retries.
+- **uncertainty** uses the same `unit`, UTC order and number rules as `series`. Supply `bounds` as plain
+  text defining both endpoints, including the level and kind of interval where relevant. Each of 1–36
+  points requires `at`, `value` (the estimate), `lower` and `upper`. Use the same unit and definition
+  throughout. Supply `lower <= value <= upper`, or set both bounds to `null` when no interval is available.
+  For a missing observation, set all three numbers to `null`. The writer refuses partial, inverted or
+  out-of-range intervals. It never calculates a bound or fills a gap.
 
 Each generated line, including its prefix, must fit the legacy 300-character text limit. Use printable text
 with single internal spaces and no leading or trailing whitespace. The validator rejects formatting characters
@@ -207,5 +225,6 @@ a fresh address. If the source is invalid or missing, use a verified backup in i
 
 Run [the isolated checks](../tests/isolated-install.md) with `tests/core/test_graph.py` and
 `tests/test_standalone_graph.py` for migration failure, route parity and both shipped renderer entries.
-The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence service and schedule fixtures in 0.5.0 and 0.4.1.
+Run `tests/test_standalone_uncertainty.py` to check band positions against the forecast in both bundles.
+The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence, service, forecast and schedule fixtures in 0.5.0 and 0.4.1.
 These are browser and API controls, not installed-client sign-off.

@@ -96,7 +96,19 @@ class SmallMultiples(TypedDict):
     source: str
 
 
-Graph = DependencyGraph | Series | SequenceGraph | SmallMultiples | Gantt
+class Estimate(Point):
+    lower: int | float | None
+    upper: int | float | None
+
+
+class Uncertainty(Header):
+    kind: Literal["uncertainty"]
+    unit: str
+    bounds: str
+    points: list[Estimate]
+
+
+Graph = DependencyGraph | Series | SequenceGraph | SmallMultiples | Uncertainty | Gantt
 Block = dict[str, object]
 
 
@@ -204,27 +216,50 @@ def _sequence(graph: SequenceGraph) -> list[str]:
     return lines
 
 
-def _series(graph: Series) -> list[str]:
+def _reading(value: int | float | None) -> None:
+    if value is not None and (
+        type(value) not in (int, float) or abs(value) > 2**53 - 1 or not math.isfinite(value)
+    ):
+        raise ValueError("Expected a finite, safe reading or null")
+
+
+def _estimate(point: Estimate, unit: str) -> str:
+    at, value, lower, upper = point["at"], point["value"], point["lower"], point["upper"]
+    _reading(lower)
+    _reading(upper)
+    estimate = "missing" if value is None else f"{value} {unit}"
+    if lower is None and upper is None:
+        return f"{at}: estimate {estimate}, bounds missing ({unit})"
+    if lower is None or upper is None or value is None or not lower <= value <= upper:
+        raise ValueError("Supply lower <= estimate <= upper, or two null bounds")
+    return f"{at}: estimate {estimate}, lower {lower} {unit}, upper {upper} {unit}"
+
+
+def _series(graph: Series | Uncertainty) -> list[str]:
     unit, points = graph["unit"], graph["points"]
     if not isinstance(unit, str) or not re.fullmatch(r"[A-Za-z0-9%°][A-Za-z0-9%°./-]{0,19}", unit):
         raise ValueError("Expected one short unit")
-    if not isinstance(points, list) or not 1 <= len(points) <= MAX_BLOCKS - 3:
+    lines: list[str] = []
+    fields = {"at", "value"}
+    if graph["kind"] == "uncertainty":
+        fields.update(("lower", "upper"))
+        lines.append(f"Bounds ({unit}): {_words(graph['bounds'])}")
+    if not isinstance(points, list) or not 1 <= len(points) <= MAX_BLOCKS - 3 - len(lines):
         raise ValueError("Expected readings within the board limit")
     previous = ""
-    lines: list[str] = []
     for point in points:
-        if not isinstance(point, dict) or set(point) != {"at", "value"}:
-            raise ValueError("Expected time and value")
+        if not isinstance(point, dict) or set(point) != fields:
+            raise ValueError("Expected reading fields: " + ", ".join(sorted(fields)))
         at, value = point["at"], point["value"]
         _timestamp(at)
         if at <= previous:
             raise ValueError("Expected increasing UTC timestamps")
         previous = at
-        if value is not None and (
-            type(value) not in (int, float) or abs(value) > 2**53 - 1 or not math.isfinite(value)
-        ):
-            raise ValueError("Expected a finite, safe reading or null")
-        lines.append(f"{at}: missing ({unit})" if value is None else f"{at}: {value} {unit}")
+        _reading(value)
+        if graph["kind"] == "uncertainty":
+            lines.append(_estimate(cast(Estimate, point), unit))
+        else:
+            lines.append(f"{at}: missing ({unit})" if value is None else f"{at}: {value} {unit}")
     return lines
 
 
@@ -331,6 +366,8 @@ def project(raw: object) -> list[Block]:
         details = [_words(line) for line in _sequence(cast(SequenceGraph, raw))]
     elif raw.get("kind") == "series" and set(raw) == common | {"unit", "points"}:
         details = [_words(line) for line in _series(cast(Series, raw))]
+    elif raw.get("kind") == "uncertainty" and set(raw) == common | {"unit", "bounds", "points"}:
+        details = [_words(line) for line in _series(cast(Uncertainty, raw))]
     else:
         raise ValueError("Unsupported graph kind or fields")
     lines = [_words(f"{key.title()}: {_words(raw[key])}") for key in ("finding", "caveat", "source")]
