@@ -17,6 +17,18 @@ cases = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())
 request_block = {"type": "graph", "graph": cases["impact"]}
 
 
+def test_service_comparison(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "blocks"
+    monkeypatch.setattr(reports.store, "default_root", lambda: root)
+    monkeypatch.setattr(reports.store, "profile_stores", lambda: [])
+    graph = cases["multiples"]
+    request = {"blocks": [{"type": "graph", "graph": graph}]}
+    addr = stored_id(show(request))
+    assert reports.read(root, addr, revision=1).source.graph == graph
+    monkeypatch.setattr(tools.show_blocks.surface, "can_draw", lambda **kwargs: False)
+    assert show(request) == "\n\n".join(cases["multiplesText"])
+
+
 def test_show_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = tmp_path / "blocks"
     monkeypatch.setattr(reports.store, "default_root", lambda: root)

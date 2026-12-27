@@ -79,7 +79,7 @@ def test_ambiguous_or_inline_source(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.parametrize("width,size,scheme", [(375, 28, "dark"), (1280, 14, "light")])
-@pytest.mark.parametrize("case", ["impact", "sequence", "gantt"])
+@pytest.mark.parametrize("case", ["impact", "sequence", "multiples", "gantt"])
 def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                       width: int, size: int, scheme: str, case: str) -> None:
     fixture = json.loads((ROOT / "tests/fixtures/gantt.json").read_bytes()) if case == "gantt" else cases
@@ -125,6 +125,8 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
             check_gantt(cdp, size)
         elif case == "sequence":
             check_sequence(cdp, size)
+        elif case == "multiples":
+            check_multiples(cdp, size)
         else:
             check_impact(cdp, size)
         toggle = "document.querySelector('.hb-graph-toggle')"
@@ -214,6 +216,40 @@ def check_sequence(cdp: CDP, size: int) -> None:
     })""") == [[a, b, line] for (a, b), line in zip(
         [(0, 1), (1, 2), (1, 2), (2, 1), (2, 1), (1, 0)], cases["sequenceText"][6:], strict=True,
     )]
+
+
+def check_multiples(cdp: CDP, size: int) -> None:
+    panels = "[...document.querySelectorAll('.hb-multiple')]"
+    assert cdp.js(f"{panels}.map(p => p.querySelector('strong').textContent)") == [
+        "web · 4/4 readings", "api · 2/4 readings · Warning: missing readings",
+    ]
+    assert cdp.js(f"getComputedStyle({panels}[0]).fontSize") == f"{size}px"
+    assert cdp.js(f"{panels}.map(p => p.querySelector('.hb-range').textContent)") == ["0 to 60 ms"] * 2
+    assert cdp.js(f"{panels}.map(p => [...p.querySelectorAll('li')].map(el => el.textContent))") == [
+        ["before: 10 ms", "one: 15 ms", "two: 20 ms", "after: 30 ms"],
+        ["before: 0 ms", "one: missing", "two: missing", "after: 60 ms"],
+    ]
+    # Compare physical plot coordinates, not the input attributes or a screenshot.
+    plots = cdp.js(panels + """.map(p => {
+      const svg = p.querySelector('svg');
+      const {width, height, left, bottom} = svg.getBoundingClientRect();
+      const dots = [...svg.querySelectorAll('circle')].map(dot => {
+        const box = dot.getBoundingClientRect();
+        return [(box.left + box.right) / 2 - left, bottom - (box.top + box.bottom) / 2];
+      });
+      return {width, height, left, bottom, dots, segments: svg.querySelectorAll('line').length};
+    })""")
+    web, api = plots
+    assert web["width"] > 100 and abs(web["width"] - api["width"]) < 1
+    assert web["height"] == api["height"] > 0
+    if abs(web["left"] - api["left"]) >= 1:
+        assert web["bottom"] == api["bottom"]
+    assert web["segments"] == 3 and api["segments"] == 0
+    for panel, values in zip(plots, ([10, 15, 20, 30], [0, None, None, 60]), strict=True):
+        expected = [(panel["width"] * (i + .5) / 4, panel["height"] * value / 60)
+                    for i, value in enumerate(values) if value is not None]
+        for point, position in zip(panel["dots"], expected, strict=True):
+            assert point == pytest.approx(position, abs=.1)
 
 
 def test_graph_text_in_both_renderers(renderer: str, tmp_path: Path) -> None:

@@ -23,6 +23,13 @@ def saved(tmp_path: Path, case: str) -> "Report":
     return reports.read(root, address, revision=1)
 
 
+def test_service_panels_keep_complete_text_without_a_visual(tmp_path: Path) -> None:
+    output = importlib.import_module("hermes_genui.core.graph_visual")
+    result = output.select(saved(tmp_path, "multiples"))
+    assert result.text.splitlines() == CASES["multiplesText"]
+    assert result.format is None and result.data is None and result.warning
+
+
 def test_diagram_key_does_not_merge_jobs_or_emit_user_syntax(tmp_path: Path) -> None:
     report = saved(tmp_path, "valid")
     output = importlib.import_module("hermes_genui.core.graph_visual")
