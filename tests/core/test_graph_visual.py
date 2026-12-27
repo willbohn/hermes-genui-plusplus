@@ -30,6 +30,12 @@ def test_service_panels_keep_complete_text_without_a_visual(tmp_path: Path) -> N
     assert result.format is None and result.data is None and result.warning
 
 
+def test_sequence_is_not_a_series(tmp_path: Path) -> None:
+    report = saved(tmp_path, "sequence")
+    result = importlib.import_module("hermes_genui.core.graph_visual").select(report)
+    assert result.text.splitlines() == CASES["sequenceText"] and result.warning and result.data is None
+
+
 def test_diagram_key_does_not_merge_jobs_or_emit_user_syntax(tmp_path: Path) -> None:
     report = saved(tmp_path, "valid")
     output = importlib.import_module("hermes_genui.core.graph_visual")
