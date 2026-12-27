@@ -4,6 +4,9 @@ A job named Test can appear twice. In the [shared example](../tests/fixtures/gra
 back to Build. The board says `Job t1: Test`, `Job t2: Test` and `t2 must finish before b`. Even a reader
 that knows nothing about graphs can tell which job closes the cycle.
 
+Use the [portable report command](portable.md) for offline copies. It adds local diagrams for graphs
+that the compact visual selector below leaves as text.
+
 ## Decide what to retry
 
 Build `b` failed. Hold the release. Both tests require the build, and the release needs both tests.
