@@ -86,8 +86,8 @@ def select(report: Report, *, mermaid: bool = True, svg: bool = True, encode: En
             diagram = ["flowchart TD", *(f"  {name}" for name in ids.values()), *(f"  {a} --> {b}" for a, b in edges)]
             return Visual("\n".join(lines), "mermaid", "\n".join(diagram).encode())
     text = "\n".join(lines)
-    if graph["kind"] == "uncertainty":
-        return Visual(text, warning="No band image available. See the full text for estimates and bounds.")
+    if graph["kind"] != "dependency" and graph["kind"] != "series":
+        return Visual(text, warning="No image available for this graph. See the full text.")
     image = _svg(graph, key, edges)
     if image is None:
         return Visual(text, warning="Visual omitted. Labels may not fit. See the full text.")

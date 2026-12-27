@@ -23,6 +23,12 @@ def saved(tmp_path: Path, case: str) -> "Report":
     return reports.read(root, address, revision=1)
 
 
+def test_sequence_is_not_a_series(tmp_path: Path) -> None:
+    report = saved(tmp_path, "sequence")
+    result = importlib.import_module("hermes_genui.core.graph_visual").select(report)
+    assert result.text.splitlines() == CASES["sequenceText"] and result.warning and result.data is None
+
+
 def test_diagram_key_does_not_merge_jobs_or_emit_user_syntax(tmp_path: Path) -> None:
     report = saved(tmp_path, "valid")
     output = importlib.import_module("hermes_genui.core.graph_visual")
