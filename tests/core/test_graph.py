@@ -159,3 +159,24 @@ def test_migrate_as_copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     reports.store.update(addr, blocks, root)  # Missing binding, even though the finding still matches.
     with pytest.raises(ValueError):
         reports.migrate_graph(root, addr, caveat="Timing unknown.", source="Log")
+
+
+def test_sankey_accounts_for_each_gap_without_netting(tmp_path: Path) -> None:
+    graph = cases["sankey"]
+    flows = graph["flows"]
+    assert [b["text"] for b in reports.project(graph)] == cases["sankeyText"]
+    for value, received, incoming, outgoing in [(40, 90, 10, 0), (0, 50, 50, 0), (70, 120, 10, 30)]:
+        changed = {**graph, "flows": [*flows[:-1], {**flows[-1], "value": value}]}
+        projection = reports.project(changed)
+        assert projection[3]["text"] == (f"Sent: 100 L. Received: {received} L. "
+                                         f"Unmatched inflow: {incoming} L. Unmatched outflow: {outgoing} L.")
+        assert projection[-1]["text"] == f"a to cool: {value} L"
+    for bad in [cases["invalidSankey"], {**graph, "unit": ""}, {**graph, "flows": flows + flows[:1]},
+                {**graph, "stages": graph["stages"] + [[]]}, {**graph, "stages": graph["stages"] * 2},
+                *({**graph, "flows": [{**flows[0], **change}, *flows[1:]]} for change in [
+                    {"target": "wash"}, {"target": "unknown"}, {"unit": "mL"}, {"source": []},
+                    *({"value": v} for v in (True, None, -1, 0.5, "1", 2**53 - 1, float("inf"))),
+                ])]:
+        with pytest.raises(ValueError):
+            reports.publish(tmp_path / "blocks", bad)
+    assert not list(tmp_path.iterdir())

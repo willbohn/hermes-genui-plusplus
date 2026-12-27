@@ -79,7 +79,7 @@ def test_ambiguous_or_inline_source(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.parametrize("width,size,scheme", [(375, 28, "dark"), (1280, 14, "light")])
-@pytest.mark.parametrize("case", ["impact", "sequence", "multiples", "gantt"])
+@pytest.mark.parametrize("case", ["impact", "sequence", "multiples", "gantt", "sankey"])
 def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                       width: int, size: int, scheme: str, case: str) -> None:
     fixture = json.loads((ROOT / "tests/fixtures/gantt.json").read_bytes()) if case == "gantt" else cases
@@ -118,13 +118,15 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=False)
         wait_js(cdp, "!!document.querySelector('.hb-blocks .hb-text')")
         lines = "[...document.querySelectorAll('.hb-blocks .hb-text')].map(el => el.innerText)"
-        assert cdp.js(lines) == expected[:3]
+        assert cdp.js(lines) == (expected if case == "sankey" else expected[:3])
         if case == "gantt":
             zone = "Asia/Tokyo" if size == 14 else "Pacific/Honolulu"
             assert cdp.js("Intl.DateTimeFormat().resolvedOptions().timeZone") == zone
             check_gantt(cdp, size)
         elif case == "sequence":
             check_sequence(cdp, size)
+        elif case == "sankey":
+            check_sankey(cdp, size)
         elif case == "multiples":
             check_multiples(cdp, size)
         else:
@@ -145,6 +147,43 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         assert "Full graph data" in names and all(line in names for line in expected)
 
     run_responsive_probe(str(CHROME), page, tmp_path, after_probe=verify)
+
+
+def check_sankey(cdp: CDP, size: int) -> None:
+    assert cdp.js("getComputedStyle(document.querySelector('.hb-sankey')).fontSize") == f"{size}px"
+    assert cdp.js("[...document.querySelectorAll('.hb-sankey strong')].map(n => n.textContent)") == [
+        "tank", "A", "a", "wash", "cool",
+    ]
+    # Compare the two horizontal ends of each ribbon to the actual node columns and one shared scale.
+    ribbons = cdp.js("""[...document.querySelectorAll('.hb-sankey svg')].flatMap(svg => {
+      const id = (row, x) => [...row.children].find(node => {
+        const r = node.getBoundingClientRect(); return r.left < x && x < r.right;
+      })?.textContent;
+      return [...svg.querySelectorAll('path')].map(path => {
+        const at = length => path.getPointAtLength(length).matrixTransform(path.getScreenCTM());
+        const start = at(0), end = at(path.getTotalLength()/2);
+        const half = path.getTotalLength()/2;
+        if (!(start.y < end.y && at(1).x > start.x && at(half+1).x < end.x)) return 'bad direction';
+        // Find the point where the horizontal edge starts turning down (or back up).
+        const span = (offset, origin) => {
+          let lo = 0, hi = half;
+          for (let i = 0; i < 20; i++) {
+            const mid = (lo + hi)/2;
+            if (Math.abs(at(offset + mid).y - origin.y) < .001) lo = mid; else hi = mid;
+          }
+          return at(offset + lo).x - origin.x;
+        };
+        const dx = span(0, start), back = span(half, end);
+        return [id(svg.previousElementSibling, start.x + dx/2), id(svg.nextElementSibling, end.x + back/2),
+                dx, back, end.y - start.y];
+      });
+    })""")
+    assert [row[:2] for row in ribbons] == [["tank", "A"], ["tank", "a"], ["A", "wash"], ["A", "cool"], ["a", "cool"]]
+    scale = ribbons[0][2] / 60
+    assert scale > 0
+    for (_, _, start, end, height), value in zip(ribbons, [60, 40, 35, 15, 50], strict=True):
+        assert height > 0
+        assert [start, end] == pytest.approx([scale * value, -scale * value], abs=.05)
 
 
 def check_impact(cdp: CDP, size: int) -> None:

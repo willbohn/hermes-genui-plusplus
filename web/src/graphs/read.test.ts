@@ -40,3 +40,16 @@ test("only a whole dependency source can enhance the legacy projection", () => {
   }
   expect(readBlocksNoted({ blocks, stored: board })).toEqual({ blocks, dropped: [] });
 });
+
+test("a Sankey keeps every measured flow or falls back as a whole", () => {
+  const blocks = cases.sankeyText.map(text => ({ type: "text", text }));
+  const source = cases.sankey;
+  const { stages, flows } = source;
+  expect(readBlocksNoted({ blocks, pp_graph: source }).graph).toEqual(source);
+  for (const pp_graph of [cases.invalidSankey, { ...source, unit: "" }, { ...source, stages: [...stages, []] },
+    { ...source, stages: [...stages, ...stages] }, { ...source, flows: [...flows, flows[0]] },
+    ...[{ target: "wash" }, { target: "unknown" }, { unit: "mL" }, { source: [] },
+      ...[true, null, -1, .5, "1", Number.MAX_SAFE_INTEGER, Infinity].map(value => ({ value })),
+    ].map(change => ({ ...source, flows: [{ ...flows[0], ...change }, ...flows.slice(1)] })),
+  ]) expect(readBlocksNoted({ blocks, pp_graph })).toEqual({ blocks, dropped: [] });
+});

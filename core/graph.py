@@ -108,7 +108,20 @@ class Uncertainty(Header):
     points: list[Estimate]
 
 
-Graph = DependencyGraph | Series | SequenceGraph | SmallMultiples | Uncertainty | Gantt
+class Flow(TypedDict):
+    source: str
+    target: str
+    value: int
+
+
+class Sankey(Header):
+    kind: Literal["sankey"]
+    unit: str
+    stages: list[list[Node]]
+    flows: list[Flow]
+
+
+Graph = DependencyGraph | Series | SequenceGraph | SmallMultiples | Uncertainty | Gantt | Sankey
 Block = dict[str, object]
 
 
@@ -235,10 +248,67 @@ def _estimate(point: Estimate, unit: str) -> str:
     return f"{at}: estimate {estimate}, lower {lower} {unit}, upper {upper} {unit}"
 
 
-def _series(graph: Series | Uncertainty) -> list[str]:
-    unit, points = graph["unit"], graph["points"]
+def _unit(unit: str) -> None:
     if not isinstance(unit, str) or not re.fullmatch(r"[A-Za-z0-9%°][A-Za-z0-9%°./-]{0,19}", unit):
         raise ValueError("Expected one short unit")
+
+
+def _sankey(graph: Sankey) -> list[str]:
+    stages, flows, unit = graph["stages"], graph["flows"], graph["unit"]
+    _unit(unit)
+    if (not isinstance(stages, list) or not 2 <= len(stages) <= MAX_BLOCKS
+            or any(not isinstance(stage, list) or not 1 <= len(stage) <= 6 for stage in stages)
+            or not isinstance(flows, list) or not flows
+            or sum(map(len, stages)) + len(flows) > MAX_BLOCKS - 4):
+        raise ValueError("Expected stages of 1 to 6 nodes and flows within the board limit")
+    nodes = [node for stage in stages for node in stage]
+    ids = _node_ids(nodes)
+    column = {n["id"]: i for i, stage in enumerate(stages) for n in stage}
+    incoming, outgoing = dict.fromkeys(ids, 0), dict.fromkeys(ids, 0)
+    seen: set[tuple[str, str]] = set()
+    for flow in flows:
+        if not isinstance(flow, dict) or set(flow) != {"source", "target", "value"}:
+            raise ValueError("Expected source, target and value")
+        a, b, value = flow["source"], flow["target"], flow["value"]
+        if (not all(isinstance(key, str) and key in ids for key in (a, b))
+                or column[b] != column[a] + 1 or (a, b) in seen):
+            raise ValueError("Expected a unique flow to the next stage")
+        if type(value) is not int or value < 0:
+            raise ValueError("Use nonnegative whole amounts in one common unit")
+        seen.add((a, b))
+        outgoing[a] += value
+        incoming[b] += value
+    if sum(outgoing.values()) > MAX_SAFE_INTEGER:
+        raise ValueError("Combined flow values exceed the exact integer limit")
+
+    # Only the first and last stages are boundaries. A missing side in between is a gap, not a new source.
+    sent = received = unmatched_in = unmatched_out = 0
+    lines: list[str] = []
+    for node in nodes:
+        key = node["id"]
+        left, right = incoming[key], outgoing[key]
+        if column[key] == 0:
+            sent += right
+            detail = f"sent {right} {unit}"
+        elif column[key] == len(stages) - 1:
+            received += left
+            detail = f"received {left} {unit}"
+        else:
+            detail = f"{left} {unit} in, {right} {unit} out."
+            if left != right:
+                side = "inflow" if left > right else "outflow"
+                detail += f" Unmatched {side}: {abs(left - right)} {unit}."
+            unmatched_in += max(0, left - right)
+            unmatched_out += max(0, right - left)
+        lines.append(f"Node {key} ({_words(node['label'])}): {detail}")
+    totals = (f"Sent: {sent} {unit}. Received: {received} {unit}. "
+              f"Unmatched inflow: {unmatched_in} {unit}. Unmatched outflow: {unmatched_out} {unit}.")
+    return [totals, *lines, *(f"{f['source']} to {f['target']}: {f['value']} {unit}" for f in flows)]
+
+
+def _series(graph: Series | Uncertainty) -> list[str]:
+    unit, points = graph["unit"], graph["points"]
+    _unit(unit)
     lines: list[str] = []
     fields = {"at", "value"}
     if graph["kind"] == "uncertainty":
@@ -364,6 +434,8 @@ def project(raw: object) -> list[Block]:
         details = [_words(line) for line in _dependencies(cast(DependencyGraph, raw))]
     elif raw.get("kind") == "sequence" and set(raw) == common | {"actors", "events"}:
         details = [_words(line) for line in _sequence(cast(SequenceGraph, raw))]
+    elif raw.get("kind") == "sankey" and set(raw) == common | {"unit", "stages", "flows"}:
+        details = [_words(line) for line in _sankey(cast(Sankey, raw))]
     elif raw.get("kind") == "series" and set(raw) == common | {"unit", "points"}:
         details = [_words(line) for line in _series(cast(Series, raw))]
     elif raw.get("kind") == "uncertainty" and set(raw) == common | {"unit", "bounds", "points"}:
