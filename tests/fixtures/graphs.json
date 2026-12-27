@@ -32,6 +32,29 @@
       {"id": "r", "at": "2028-03-01T00:00:01Z", "sender": "u", "receiver": "s", "type": "response", "ref": "q", "label": "OK"}
     ]
   },
+  "multiples": {
+    "schema": 2, "kind": "small_multiples", "metric": "Queue delay", "comparable": true,
+    "caveat": "Four scheduled probes per service. No causal inference.", "source": "Synthetic release log",
+    "schedule": ["before", "one", "two", "after"],
+    "panels": [
+      {"service": "web", "unit": "ms", "values": [10, 15, 20, 30]},
+      {"service": "api", "unit": "ms", "values": [0, null, null, 60]}
+    ]
+  },
+  "multiplesText": [
+    "Finding: Queue delay. Ranking withheld. Coverage is incomplete or unknown.",
+    "Caveat: Four scheduled probes per service. No causal inference.", "Source: Synthetic release log",
+    "api: 2/4 expected readings (50%). Warning: 2 null.", "web: 4/4 expected readings (100%).",
+    "web (ms): before 10, one 15, two 20, after 30", "api (ms): before 0, one null, two null, after 60"
+  ],
+  "mixedUnits": {
+    "schema": 2, "kind": "small_multiples", "metric": "Queue delay", "comparable": true,
+    "caveat": "Two probes per service.", "source": "Synthetic release log", "schedule": ["before", "after"],
+    "panels": [
+      {"service": "web", "unit": "ms", "values": [10, 30]},
+      {"service": "api", "unit": "s", "values": [0, 0.06]}
+    ]
+  },
   "impact": {
     "schema": 2, "kind": "dependency", "failed": "b",
     "finding": "Build failed. Hold release and repair the test loop before retrying.",

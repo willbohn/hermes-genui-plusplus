@@ -69,8 +69,6 @@ def select(report: Report, *, mermaid: bool = True, svg: bool = True, encode: En
     if blocks != report.source.blocks:
         raise ValueError("Graph and fallback disagree")
     lines = [str(b["text"]) for b in blocks]
-    if graph["kind"] != "dependency" and graph["kind"] != "series":
-        return Visual("\n".join(lines), warning="No portable drawing for this graph. See the full text.")
     key: list[str] = []
     edges: list[tuple[str, str]] = []
     if graph["kind"] == "dependency":
@@ -88,6 +86,8 @@ def select(report: Report, *, mermaid: bool = True, svg: bool = True, encode: En
             diagram = ["flowchart TD", *(f"  {name}" for name in ids.values()), *(f"  {a} --> {b}" for a, b in edges)]
             return Visual("\n".join(lines), "mermaid", "\n".join(diagram).encode())
     text = "\n".join(lines)
+    if graph["kind"] != "dependency" and graph["kind"] != "series":
+        return Visual(text, warning="Visual omitted for this graph type. See the full text.")
     image = _svg(graph, key, edges)
     if image is None:
         return Visual(text, warning="Visual omitted. Labels may not fit. See the full text.")

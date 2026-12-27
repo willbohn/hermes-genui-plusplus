@@ -34,7 +34,7 @@ def test_order_rules(tmp_path: Path) -> None:
     assert report.source.graph == order
     assert text(report.board["blocks"]).splitlines()[::2] == cases["orderText"]
     visual = importlib.import_module("hermes_genui.core.graph_visual").select(report)
-    assert visual.text.splitlines() == cases["orderText"]
+    assert visual.warning and visual.text.splitlines() == cases["orderText"]
 
 
 def test_sequence_text_export(tmp_path: Path) -> None:
@@ -60,6 +60,29 @@ def test_sequence_refusals(tmp_path: Path) -> None:
         changed[index] = {**changed[index], **changes}
         invalid.append({**graph, "events": changed})
     for bad in invalid:
+        with pytest.raises(ValueError):
+            reports.publish(tmp_path / "blocks", bad)
+    assert not list(tmp_path.iterdir())
+
+
+def test_only_complete_comparable_services_can_win(tmp_path: Path) -> None:
+    sample = cases["multiples"]
+    web, api = sample["panels"]
+    for comparable, readings, expected in [
+        (True, [0, 1, 2, 60], "Largest increase from before to after: api (0 to 60 ms)."),
+        (False, [0, 1, 2, 60], "Ranking withheld. The producer has not confirmed comparability."),
+        (True, [0, 1, 2, 20], "Ranking withheld. Several services share the largest increase."),
+        (True, [None] * 4, "Ranking withheld. Coverage is incomplete or unknown."),
+    ]:
+        graph = {**sample, "comparable": comparable, "panels": [web, {**api, "values": readings}]}
+        assert reports.project(graph)[0]["text"] == "Finding: Queue delay. " + expected
+
+    for bad in [cases["mixedUnits"], {**sample, "finding": "api wins"}, {**sample, "comparable": 1},
+                {**sample, "schedule": ["a", "a", "b", "c"]}, {**sample, "panels": [web, web]},
+                {**sample, "panels": [web, {**api, "scale": 1}]},
+                *({**sample, "panels": [web, {**api, "values": values}]} for values in (
+                    [0], [0, 1, 2, True], [0, 1, 2, 2**53], [0, 1, 2, float("nan")], [0, 1, 2, 1e30],
+                ))]:
         with pytest.raises(ValueError):
             reports.publish(tmp_path / "blocks", bad)
     assert not list(tmp_path.iterdir())
