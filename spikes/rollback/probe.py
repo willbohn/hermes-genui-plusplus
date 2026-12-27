@@ -195,6 +195,7 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
             for cases, key, expected in ((jobs, "valid", "fallback"), (jobs, "impact", "impactText"),
                                          (jobs, "sequence", "sequenceText"), (jobs, "order", "orderText"),
                                          (jobs, "violin", "violinText"),
+                                         (jobs, "sankey", "sankeyText"),
                                          (jobs, "multiples", "multiplesText"), (forecast, "valid", "fallback"),
                                          (schedule, "gantt", "ganttText")):
                 graph_id = reports.publish(root, cases[key])

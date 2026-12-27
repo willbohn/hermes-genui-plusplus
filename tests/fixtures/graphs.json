@@ -1,4 +1,35 @@
 {
+  "sankey": {
+    "schema": 2, "kind": "sankey", "unit": "L",
+    "finding": "Check both meters before closing the water audit.",
+    "caveat": "The readings do not explain the differences.", "source": "Synthetic meter log",
+    "stages": [
+      [{"id": "tank", "label": "Tank"}],
+      [{"id": "A", "label": "Meter"}, {"id": "a", "label": "Meter"}],
+      [{"id": "wash", "label": "Wash"}, {"id": "cool", "label": "Cooling"}]
+    ],
+    "flows": [
+      {"source": "tank", "target": "A", "value": 60}, {"source": "tank", "target": "a", "value": 40},
+      {"source": "A", "target": "wash", "value": 35}, {"source": "A", "target": "cool", "value": 15},
+      {"source": "a", "target": "cool", "value": 50}
+    ]
+  },
+  "sankeyText": [
+    "Finding: Check both meters before closing the water audit.",
+    "Caveat: The readings do not explain the differences.", "Source: Synthetic meter log",
+    "Sent: 100 L. Received: 100 L. Unmatched inflow: 10 L. Unmatched outflow: 10 L.",
+    "Node tank (Tank): sent 100 L",
+    "Node A (Meter): 60 L in, 50 L out. Unmatched inflow: 10 L.",
+    "Node a (Meter): 40 L in, 50 L out. Unmatched outflow: 10 L.",
+    "Node wash (Wash): received 35 L", "Node cool (Cooling): received 65 L",
+    "tank to A: 60 L", "tank to a: 40 L", "A to wash: 35 L", "A to cool: 15 L", "a to cool: 50 L"
+  ],
+  "invalidSankey": {
+    "schema": 2, "kind": "sankey", "unit": "L",
+    "finding": "Check the meter.", "caveat": "One reading.", "source": "Synthetic meter log",
+    "stages": [[{"id": "tank", "label": "Tank"}], [{"id": "wash", "label": "Wash"}]],
+    "flows": [{"source": "wash", "target": "tank", "value": 10}]
+  },
   "sequence": {
     "schema": 2, "kind": "sequence",
     "finding": "Stop retrying. The retry succeeded before the first attempt replied.",
