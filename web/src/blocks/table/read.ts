@@ -37,6 +37,11 @@ function cellString(...values: unknown[]): string | undefined {
   return values.find((v): v is string => typeof v === "string" && !!v.trim());
 }
 
+// Match Markdown's _cell_field: a nonblank string wins, then the first number or boolean.
+function displayField(...values: unknown[]): string {
+  return cellString(...values) ?? cellText(values.find(v => typeof v === "boolean" || num(v) !== null));
+}
+
 const KINDS: TableColumnKind[] = ["text", "number", "currency", "percent", "date", "badge", "link", "bar", "sources"];
 const OPS: AggregateOp[] = ["sum", "avg", "min", "max", "count"];
 const TONES = ["accent", "good", "warn", "neutral"];
@@ -60,7 +65,7 @@ function readSources(raw: unknown): TableSource[] {
   if (!Array.isArray(raw)) return [];
   const sources: TableSource[] = [];
   for (const item of raw) {
-    const label = isObject(item) ? cellString(item.label, item.name, item.title) : cellString(item);
+    const label = isObject(item) ? displayField(item.label, item.name, item.title) : displayField(item);
     if (!label) continue;
     const source: TableSource = { label };
     const url = safeUrl(isObject(item) ? item.url : undefined);
@@ -101,7 +106,7 @@ function cellWords(raw: unknown): string | undefined {
 function readStructuredCell(raw: unknown, column: TableColumn): TableCell | null {
   if (isObject(raw)) {
     const value = num(raw.value ?? raw.number);
-    const text = cellWords(raw) ?? "";
+    const text = displayField(raw.text, raw.label, raw.value, raw.number);
     const cell: TableCell = { text };
     if (value !== null) cell.value = value;
     const url = safeUrl(raw.url ?? raw.href);
@@ -112,7 +117,7 @@ function readStructuredCell(raw: unknown, column: TableColumn): TableCell | null
   }
   if (column.kind === "sources") return null;
   if (typeof raw === "number") return { text: String(raw), value: raw };
-  const text = cellString(raw);
+  const text = displayField(raw);
   if (!text) return null;
   return { text };
 }

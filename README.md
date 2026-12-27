@@ -317,6 +317,8 @@ plain and structured tables, even inside closed sections and item details. If a 
 with details, Markdown lists those details after the summary. Text-only chat still previews up to 12 table rows
 with short cells. Open a section to reach a table's CSV button. CSV covers that table, not the tables
 in its details. Filtering, sorting and paging don't change the files.
+In text columns, the board, Markdown and CSV prefer a nonblank string. Otherwise they show the first
+number or boolean, including `0` and `false` (shown as `No`).
 Use JSON for the saved board, including original fields and whitespace. Markdown escapes table punctuation
 and writes line breaks and tabs as character references. Other visual blocks can still be summaries.
 
