@@ -13,6 +13,19 @@ test("a sequence keeps tied events in trace order or falls back as a whole", () 
   ]) expect(readBlocksNoted({ blocks, pp_graph })).toEqual({ blocks, dropped: [] });
 });
 
+test("incompatible panels fall back together, never to a partial comparison", () => {
+  const blocks = cases.multiplesText.map(text => ({ type: "text", text }));
+  const source = cases.multiples;
+  const [web, api] = source.panels;
+  expect(readBlocksNoted({ blocks, pp_graph: source }).graph).toEqual(source);
+  for (const pp_graph of [cases.mixedUnits, { ...source, comparable: 1 }, { ...source, finding: "web wins" },
+    { ...source, schedule: ["a", "a", "b", "c"] }, { ...source, panels: [web, web] },
+    { ...source, panels: [web, { ...api, scale: 1 }] },
+    ...[[1], [0, false, 1, 2], [0, 1, 2, Infinity], [0, 1, 2, 2 ** 53]].map(values =>
+      ({ ...source, panels: [web, { ...api, values }] })),
+  ]) expect(readBlocksNoted({ blocks, pp_graph })).toEqual({ blocks, dropped: [] });
+});
+
 const blocks = cases.impactText.map(text => ({ type: "text", text }));
 const board = { blocks, pp_graph: cases.impact };
 

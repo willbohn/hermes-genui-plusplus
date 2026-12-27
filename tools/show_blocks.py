@@ -309,7 +309,7 @@ def _show_graph(params: dict, block: dict, session_id: str, draw: bool) -> str:
     if set(params) != {"blocks"} or set(block) != {"type", "graph"}:
         return _not_drawn(["Use one graph alone on a new board without other options"])
     source = block["graph"]
-    if not isinstance(source, dict) or source.get("kind") not in ("dependency", "sequence"):
+    if not isinstance(source, dict) or source.get("kind") not in ("dependency", "sequence", "small_multiples"):
         return _not_drawn(["Unsupported graph kind"])
     try:
         if not draw:

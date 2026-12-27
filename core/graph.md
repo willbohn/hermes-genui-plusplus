@@ -29,7 +29,7 @@ Pass this request to `show_blocks` using its existing array of open objects:
 
 Use one graph on a fresh board without other options. This is a request to publish the whole board,
 not a block to nest or mix with other types. Text-only calls return the equivalent directly without saving.
-The request isn't advertised in the model menu. The tool draws `dependency` and `sequence`.
+The request isn't advertised in the model menu. The tool draws `dependency`, `sequence` and `small_multiples`.
 
 Both renderers show one row per prerequisite or leaf. Follow each arrow to a dependent, then find its
 row by ID. Multiple arrows to `ship` mean multiple requirements, not multiple releases. **Full graph data**
@@ -47,6 +47,20 @@ Read the rows from top to bottom. Each arrow starts with a dot under the sender 
 A dashed arrow is a response. The row also names both IDs, the event and any earlier attempt it refers to.
 **Full graph data** includes the same actor key and numbered events that older readers get as plain text.
 The `invalidSequence` example sends a response in the direction of the call. The tool rejects the whole trace.
+
+## Compare service delays
+
+Check the API probes before prioritizing a fix. In the `multiples` [fixture](../tests/fixtures/graphs.json),
+API delay went from 0 to 60 ms and web delay went from 10 to 30 ms. But API reported only two of four
+scheduled readings. The finding withholds the ranking. Both plots span 0 to 60 ms, so the last web point
+sits halfway up its panel. No line crosses the two missing API readings.
+
+Pass the `multiples` object as `graph` in the same `show_blocks` request above. If you recover the API
+readings and its values are `[0, 10, 40, 60]`, the report names API as the largest first-to-last increase.
+That answers which service slowed down most, not whether the release caused it. The `mixedUnits` example
+fails before publication. Convert seconds to milliseconds before comparing.
+
+The optional visual exporter returns the full text with a warning for small multiples, not an image.
 
 ## Publish from Python
 
@@ -71,8 +85,8 @@ with TemporaryDirectory() as home:
 ## Schema 2
 
 [project](graph.py) validates and generates the fallback together. Supply exactly `schema` (integer 2), `kind`,
-`finding`, `caveat`, `source` and the fields for that kind below. The producer owns the truth of the finding,
-qualifications and source attribution. They are the first three text blocks, not hover details or links.
+`caveat`, `source` and the fields below. Supply `finding` for dependency, sequence and series only. Small multiples
+compute the finding instead. The finding, qualifications and source are the first three visible text blocks.
 Do not supply a second copy of the fallback. The writer refuses unknown fields, kinds or versions before writing.
 
 - **dependency** requires nonempty `nodes` and `edges`. Each node has a stable, case-sensitive `id` matching
@@ -91,6 +105,14 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
   A `call` has no `ref`. A `retry` adds `ref`, the ID of an earlier call or retry with the same sender and
   receiver. A `response` adds `ref` to identify the exact earlier call or retry and reverses its direction.
   An attempt can have zero or more responses. No timeout or outcome is inferred.
+- **small_multiples** requires a `metric` label, boolean `comparable`, an ordered `schedule` of 2 to 12
+  distinct slot names and 2 to 12 `panels`. Each panel has a unique `service`, the same case-sensitive
+  `unit` and a `values` array with one number or `null` per slot. Use the [coverage helper's identifiers](coverage.md)
+  for services, slots and units, and the numeric limits below. Include all services and mark missing slots
+  explicitly. Slots are equally spaced, not elapsed time. All panels share the linear range of the observed
+  values and zero. An all-zero series on a zero-only scale sits in the middle. Each panel lists every reading.
+  Set `comparable` to true only for the same measure, window and conditions. Only a unique positive increase
+  with complete, comparable data can win. The producer owns labels, scope, qualifications and source attribution.
 - **series** requires one `unit` and nonempty `points`. A point has `at` (a real UTC instant in
   `YYYY-MM-DDTHH:MM:SSZ`, strictly increasing, no ties) and `value`. The instant identifies the sample.
   Hours range from `00` to `23`. Write midnight as `00:00:00Z` on the new date, never `24:00:00Z` on the old one.
@@ -103,7 +125,8 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
 Each generated line, including its prefix, must fit the legacy 300-character text limit. Use printable text
 with single internal spaces and no leading or trailing whitespace. The validator rejects formatting characters
 (asterisk, underscore, backtick, tilde, square and angle brackets, backslash, ampersand and pipe) rather than
-changing the text. Each actor, event, node, edge or reading takes one more block, up to 40 blocks total. A short chat may
+changing the text. Small multiples group readings into lines. Other graphs use one line per actor, event, node, edge or reading.
+The board limit is 40 blocks. A short chat may
 still end with a preview notice. The board and Markdown keep all lines. Extend the discriminated union and
 projection for a new kind, not the storage layout. Change schema for incompatible meanings or projections.
 
@@ -163,5 +186,5 @@ a fresh address. If the source is invalid or missing, use a verified backup in i
 
 Run [the isolated checks](../tests/isolated-install.md) with `tests/core/test_graph.py` and
 `tests/test_standalone_graph.py` for migration failure, route parity and both shipped renderer entries.
-The [rollback check](../spikes/rollback/README.md) also reads the dependency and sequence fixtures in 0.5.0 and 0.4.1.
+The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence and service fixtures in 0.5.0 and 0.4.1.
 These are browser and API controls, not installed-client sign-off.

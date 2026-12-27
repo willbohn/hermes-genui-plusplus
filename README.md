@@ -501,7 +501,9 @@ not a claim that Conduit or other dashboard apps already support it.
   A [dependency request in `show_blocks`](core/graph.md#decide-what-to-retry) saves the graph, including
   the optional failed job ID, on a new board. [Sequence diagrams](core/graph.md#decide-whether-to-retry-a-lookup)
   save actor IDs and labels, directed events, UTC timestamps and references to earlier attempts in the same store.
-  **Full graph data** reveals the text and source JSON for either kind.
+  [Service comparisons](core/graph.md#compare-service-delays)
+  save the metric, schedule, service names, readings, units and comparability decision in the same local store.
+  **Full graph data** reveals the generated text and source JSON.
   Text-only calls save nothing. This adds no network calls or prompt text.
 - **Photo URLs** (`photo-urls.txt`): the URLs `find_photos` returned, plus https image URLs returned by Hermes's own
   `image_generate`. Local file paths are never recorded. These are the only images a block may draw.
