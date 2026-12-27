@@ -39,6 +39,29 @@ class Series(Header):
     points: list[Point]
 
 
+class Message(TypedDict):
+    id: str
+    at: str
+    sender: str
+    receiver: str
+    label: str
+
+
+class Call(Message):
+    type: Literal["call"]
+
+
+class Related(Message):
+    type: Literal["retry", "response"]
+    ref: str
+
+
+class SequenceGraph(Header):
+    kind: Literal["sequence"]
+    actors: list[Node]
+    events: list[Call | Related]
+
+
 class StateGraph(Header):
     kind: Literal["state"]
     nodes: list[Node]
@@ -47,7 +70,7 @@ class StateGraph(Header):
     transitions: list[list[str]]
 
 
-Graph = DependencyGraph | Series | StateGraph
+Graph = DependencyGraph | Series | SequenceGraph | StateGraph
 Block = dict[str, object]
 
 
@@ -59,10 +82,7 @@ def _words(value: object) -> str:
     return value
 
 
-def _node_ids(nodes: list[Node], edges: list[list[str]]) -> set[str]:
-    if (not isinstance(nodes, list) or not nodes or not isinstance(edges, list) or not edges
-            or len(nodes) + len(edges) > MAX_BLOCKS - 3):
-        raise ValueError("Expected nodes and edges within the board limit")
+def _node_ids(nodes: list[Node]) -> set[str]:
     ids: set[str] = set()
     for node in nodes:
         if not isinstance(node, dict) or set(node) != {"id", "label"}:
@@ -76,7 +96,10 @@ def _node_ids(nodes: list[Node], edges: list[list[str]]) -> set[str]:
 
 def _states(graph: StateGraph) -> list[str]:
     nodes, edges = graph["nodes"], graph["transitions"]
-    ids = _node_ids(nodes, edges)
+    if (not isinstance(nodes, list) or not nodes or not isinstance(edges, list) or not edges
+            or len(nodes) + len(edges) > MAX_BLOCKS - 3):
+        raise ValueError("Expected states and transitions within the board limit")
+    ids = _node_ids(nodes)
     initial, terminals = graph["initial"], graph["terminals"]
     if not isinstance(initial, str) or initial not in ids:
         raise ValueError("Expected a known initial state")
@@ -107,7 +130,10 @@ def _states(graph: StateGraph) -> list[str]:
 
 def _dependencies(graph: DependencyGraph) -> list[str]:
     nodes, edges = graph["nodes"], graph["edges"]
-    ids = _node_ids(nodes, edges)
+    if (not isinstance(nodes, list) or not nodes or not isinstance(edges, list) or not edges
+            or len(nodes) + len(edges) > MAX_BLOCKS - 3):
+        raise ValueError("Expected jobs and edges within the board limit")
+    ids = _node_ids(nodes)
     failed = graph.get("failed")
     if "failed" in graph and (not isinstance(failed, str) or failed not in ids):
         raise ValueError("Expected a known failed job id")
@@ -138,6 +164,54 @@ def _dependencies(graph: DependencyGraph) -> list[str]:
     return lines + [f"{a} must finish before {b}" for a, b in edges]
 
 
+def _timestamp(at: str) -> None:
+    # Some parsers accept 24:00 as the next midnight, which would break string ordering.
+    if (not isinstance(at, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):\d\d:\d\dZ", at, re.ASCII)):
+        raise ValueError("Expected UTC timestamp")
+    datetime.fromisoformat(at)  # Calendar validity, including leap days.
+
+
+def _sequence(graph: SequenceGraph) -> list[str]:
+    actors, events = graph["actors"], graph["events"]
+    if (not isinstance(actors, list) or not 2 <= len(actors) <= 8 or not isinstance(events, list)
+            or not events or len(actors) + len(events) > MAX_BLOCKS - 3):
+        raise ValueError("Expected 2 to 8 actors and events within the board limit")
+    ids = _node_ids(actors)
+    lines = [f"Actor {actor['id']}: {_words(actor['label'])}" for actor in actors]
+    fields = {"id", "at", "sender", "receiver", "type", "label"}
+    seen: set[str] = set()
+    attempts: dict[str, tuple[str, str]] = {}
+    previous = ""
+    for number, event in enumerate(events, 1):
+        if not isinstance(event, dict) or event.get("type") not in ("call", "retry", "response"):
+            raise ValueError("Expected a call, retry or response")
+        if set(event) != (fields if event["type"] == "call" else fields | {"ref"}):
+            raise ValueError("Invalid event fields")
+        key, at = event["id"], event["at"]
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,39}", key) or key in seen:
+            raise ValueError("Invalid or duplicate event id")
+        seen.add(key)
+        _timestamp(at)
+        if at < previous:
+            raise ValueError("Event times cannot go backwards")
+        previous = at
+        sender, receiver = event["sender"], event["receiver"]
+        if not all(isinstance(actor, str) and actor in ids for actor in (sender, receiver)) or sender == receiver:
+            raise ValueError("Expected two distinct known actors")
+        relation = "call"
+        if event["type"] != "call":
+            ref = event["ref"]
+            retry = event["type"] == "retry"
+            expected = (sender, receiver) if retry else (receiver, sender)
+            if not isinstance(ref, str) or attempts.get(ref) != expected:
+                raise ValueError("Expected an earlier attempt in the correct direction")
+            relation = f"retry of {ref}" if retry else f"response to {ref}"
+        if event["type"] != "response":
+            attempts[key] = (sender, receiver)
+        lines.append(f"Event {number} ({key}) {at}: {sender} to {receiver}, {relation}: {_words(event['label'])}")
+    return lines
+
+
 def _series(graph: Series) -> list[str]:
     unit, points = graph["unit"], graph["points"]
     if not isinstance(unit, str) or not re.fullmatch(r"[A-Za-z0-9%°][A-Za-z0-9%°./-]{0,19}", unit):
@@ -150,11 +224,9 @@ def _series(graph: Series) -> list[str]:
         if not isinstance(point, dict) or set(point) != {"at", "value"}:
             raise ValueError("Expected time and value")
         at, value = point["at"], point["value"]
-        # Some parsers accept 24:00 as the next midnight, which would break string ordering.
-        if (not isinstance(at, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):\d\d:\d\dZ", at, re.ASCII)
-                or at <= previous):
+        _timestamp(at)
+        if at <= previous:
             raise ValueError("Expected increasing UTC timestamps")
-        datetime.fromisoformat(at)  # Calendar validity, including leap days.
         previous = at
         if value is not None and (
             type(value) not in (int, float) or abs(value) > 2**53 - 1 or not math.isfinite(value)
@@ -171,6 +243,8 @@ def project(raw: object) -> list[Block]:
     common = {"schema", "kind", "finding", "caveat", "source"}
     if raw.get("kind") == "dependency" and set(raw) - {"failed"} == common | {"nodes", "edges"}:
         details = _dependencies(cast(DependencyGraph, raw))
+    elif raw.get("kind") == "sequence" and set(raw) == common | {"actors", "events"}:
+        details = _sequence(cast(SequenceGraph, raw))
     elif raw.get("kind") == "state" and set(raw) == common | {"nodes", "initial", "terminals", "transitions"}:
         details = _states(cast(StateGraph, raw))
     elif raw.get("kind") == "series" and set(raw) == common | {"unit", "points"}:

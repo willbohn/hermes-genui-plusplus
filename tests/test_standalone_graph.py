@@ -79,16 +79,16 @@ def test_ambiguous_or_inline_source(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.parametrize("width,size,scheme", [(375, 28, "dark"), (1280, 14, "light")])
-@pytest.mark.parametrize("case", ["impact", "order"])
+@pytest.mark.parametrize("case", ["impact", "sequence", "order"])
 def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                     width: int, size: int, scheme: str, case: str) -> None:
+                      width: int, size: int, scheme: str, case: str) -> None:
+    expected = cases[case + "Text"]
     root = tmp_path / "blocks"
     api = importlib.import_module("hermes_genui.dashboard.plugin_api")
     for store in (reports.store, api.store):
         monkeypatch.setattr(store, "default_root", lambda: root)
         monkeypatch.setattr(store, "profile_stores", lambda: [])
     tool = importlib.import_module("hermes_genui.tools.show_blocks")
-    expected = cases[case + "Text"]
     result = tool.show_blocks({"blocks": [{"type": "graph", "graph": cases[case]}]})
     assert 'id="' in result, result
     addr = result.split('id="')[1][:8]
@@ -115,14 +115,14 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
     def verify(cdp: CDP) -> None:
         cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=False)
         wait_js(cdp, "!!document.querySelector('.hb-blocks .hb-text')")
-        assert cdp.js("!!document.querySelector('.hb-dependency')" if case == "impact" else
-                      "!!document.querySelector('.hb-state-diagram')")
         lines = "[...document.querySelectorAll('.hb-blocks .hb-text')].map(el => el.innerText)"
         assert cdp.js(lines) == expected[:3]
-        if case == "impact":
-            check_impact(cdp, size)
-        else:
+        if case == "sequence":
+            check_sequence(cdp, size)
+        elif case == "order":
             check_order(cdp, size)
+        else:
+            check_impact(cdp, size)
         toggle = "document.querySelector('.hb-graph-toggle')"
         for _ in range(3):
             cdp.key("Tab", "Tab", 9)
@@ -142,6 +142,7 @@ def test_graph_board(renderer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 
 def check_impact(cdp: CDP, size: int) -> None:
+    assert cdp.js("!!document.querySelector('.hb-dependency')")
     assert cdp.js("[...document.querySelectorAll('.hb-job')].map(el => el.textContent)") == [
         "Build (b)Failed", "Test (t1)Downstream", "Test (t2)Downstream · Cycle", "Release (ship)Downstream",
         "Review (audit)Downstream · Cycle", "Docs (docs)No path from b",
@@ -189,6 +190,29 @@ def check_order(cdp: CDP, size: int) -> None:
         ["Approved (ready)", "Quantity changed", "Go to Review (check)"],
         ["Approved (ready)", "Carrier collected", "Go to Shipped (sent)"],
     ]
+
+
+def check_sequence(cdp: CDP, size: int) -> None:
+    # Measure the actual shaft and arrowhead against actor columns, not data attributes.
+    assert cdp.js("[...document.querySelectorAll('.hb-actors strong')].map(el => el.textContent)") == [
+        "Client (ui)", "API (A)", "API (a)",
+    ]
+    assert cdp.js("getComputedStyle(document.querySelector('.hb-actors strong')).fontSize") == f"{size}px"
+    assert cdp.js("""[...document.querySelectorAll('.hb-sequence li')].map(row => {
+      const centers = [...document.querySelectorAll('.hb-actors strong')].map(el => {
+        const rect = el.getBoundingClientRect(); return rect.left + rect.width/2;
+      });
+      const lane = x => centers.findIndex(c => Math.abs(c-x) < 1);
+      const shaft = row.querySelector('line');
+      const point = n => shaft.getPointAtLength(n).matrixTransform(shaft.getScreenCTM());
+      const from = point(0), to = point(shaft.getTotalLength());
+      const head = row.querySelector('path').getBoundingClientRect();
+      const tip = from.x < to.x ? head.right : head.left;
+      if (!head.width || Math.abs(to.x-tip) > 1 || !(head.top < to.y && head.bottom > to.y)) return 'bad tip';
+      return [lane(from.x), lane(to.x), row.querySelector('span').textContent];
+    })""") == [[a, b, line] for (a, b), line in zip(
+        [(0, 1), (1, 2), (1, 2), (2, 1), (2, 1), (1, 0)], cases["sequenceText"][6:], strict=True,
+    )]
 
 
 def test_graph_text_in_both_renderers(renderer: str, tmp_path: Path) -> None:

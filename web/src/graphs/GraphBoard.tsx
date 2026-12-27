@@ -2,11 +2,13 @@
 import { useState, type ReactNode } from "react";
 import { DependencyDiagram } from "./Dependency";
 import { StateDiagram } from "./StateDiagram";
+import { SequenceDiagram } from "./Sequence";
 import type { Graph } from "./read";
 
 export function Diagram({ graph }: { graph: Graph }) {
   switch (graph.kind) {
     case "state": return <StateDiagram graph={graph} />;
+    case "sequence": return <SequenceDiagram graph={graph} />;
     case "dependency": return <DependencyDiagram graph={graph} />;
   }
 }
