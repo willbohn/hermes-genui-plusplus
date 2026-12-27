@@ -29,7 +29,7 @@ Pass this request to `show_blocks` using its existing array of open objects:
 
 Use one graph on a fresh board without other options. This is a request to publish the whole board,
 not a block to nest or mix with other types. Text-only calls return the equivalent directly without saving.
-The request isn't advertised in the model menu. The tool draws `dependency`, `sequence`, `small_multiples`, `violin` and `uncertainty`.
+The request isn't advertised in the model menu. The tool draws `dependency`, `sequence`, `small_multiples`, `violin`, `uncertainty` and `gantt`.
 
 Both renderers show one row per prerequisite or leaf. Follow each arrow to a dependent, then find its
 row by ID. Multiple arrows to `ship` mean multiple requirements, not multiple releases. **Full graph data**
@@ -47,6 +47,17 @@ Read the rows from top to bottom. Each arrow starts with a dot under the sender 
 A dashed arrow is a response. The row also names both IDs, the event and any earlier attempt it refers to.
 **Full graph data** includes the same actor key and numbered events that older readers get as plain text.
 The `invalidSequence` example sends a response in the direction of the call. The tool rejects the whole trace.
+## Decide when to book a second rig
+
+Use the `gantt` object from the [lab schedule](../tests/fixtures/gantt.json) as `graph` in the same
+`show_blocks` request. Book a second rig for **February 29 only**. Trial `a` occupies February 28 and 29.
+Trial `b` occupies February 29 and March 1. Calibration starts on March 2, when `b` no longer needs the rig.
+Inspection is a milestone, not a third booking.
+
+Each bar uses the same scale. Its left edge includes the start date and its right edge excludes the end date.
+A diamond sits on a date boundary and takes no time. The weekend run covers two calendar days, even though
+New York's spring clock change makes that weekend one hour shorter. Readers in other zones see the same dates.
+**Full graph data** shows the original JSON and the same overlap list that older readers get as text.
 
 ## Compare service delays
 
@@ -141,6 +152,15 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
   values and zero. An all-zero series on a zero-only scale sits in the middle. Each panel lists every reading.
   Set `comparable` to true only for the same measure, window and conditions. Only a unique positive increase
   with complete, comparable data can win. The producer owns labels, scope, qualifications and source attribution.
+- **gantt** requires `calendar: "all-days"`, `zone` and 1–36 ordered `items`, including at least one task.
+  Each item has a unique `id` (same rules as jobs), a `label` and either `start` and `end` for a task or
+  `at` for a milestone. Use Gregorian `YYYY-MM-DD` dates, not timestamps. End must follow start. All boundaries,
+  including milestones, must fit within 92 days so a one-day bar stays visible on a phone. Tasks overlap if
+  they share at least one day. The text lists other task IDs in input order and never counts milestones.
+  Weekends and holidays count. Split work into separate tasks to show breaks. There are no hourly intervals,
+  holiday exclusions or conversions to the viewer's zone. Use `UTC` or a regional IANA key such as
+  `America/New_York` available in the publisher's local time zone database. If the reader doesn't recognize
+  the zone, the board stays readable as text.
 - **violin** requires one `unit` as for series and 1 to 8 `groups`. Give each a unique plain `label` and
   `values` with 0 to 24 observed numbers within the series limits. Preserve order, repeats and zeros.
   The `invalidViolin` fixture includes `null`. Reject the request rather than silently changing the count.
@@ -163,7 +183,8 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
 Each generated line, including its prefix, must fit the legacy 300-character text limit. Use printable text
 with single internal spaces and no leading or trailing whitespace. The validator rejects formatting characters
 (asterisk, underscore, backtick, tilde, square and angle brackets, backslash, ampersand and pipe) rather than
-changing the text. Small multiples and violin plots group readings into lines. Other graphs use one line per actor, event, node, edge or reading.
+changing the text. Small multiples and violin plots group readings into lines. Other graphs use one line per actor, event, node, edge, reading or schedule item.
+Schedules also use one calendar line (underscores in validated zone names are literal).
 The board limit is 40 blocks. A short chat may
 still end with a preview notice. The board and Markdown keep all lines. Extend the discriminated union and
 projection for a new kind, not the storage layout. Change schema for incompatible meanings or projections.
@@ -225,5 +246,5 @@ a fresh address. If the source is invalid or missing, use a verified backup in i
 Run [the isolated checks](../tests/isolated-install.md) with `tests/core/test_graph.py` and
 `tests/test_standalone_graph.py` for migration failure, route parity and both shipped renderer entries.
 Run `tests/test_standalone_uncertainty.py` to check band positions against the forecast in both bundles.
-The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence, service, violin and forecast fixtures in 0.5.0 and 0.4.1.
+The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence, service, violin, forecast and schedule fixtures in 0.5.0 and 0.4.1.
 These are browser and API controls, not installed-client sign-off.

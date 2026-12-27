@@ -9,6 +9,10 @@ type Message = Node & { at: string; sender: string; receiver: string } & (
   { type: "call" } | { type: "retry" | "response"; ref: string }
 );
 export type Sequence = Header & { kind: "sequence"; actors: Node[]; events: Message[] };
+export type Gantt = Header & {
+  kind: "gantt"; calendar: "all-days"; zone: string;
+  items: (Node & ({ start: string; end: string } | { at: string }))[];
+};
 export type SmallMultiples = {
   schema: 2; kind: "small_multiples"; metric: string; comparable: boolean; caveat: string; source: string;
   schedule: string[]; panels: { service: string; unit: string; values: (number | null)[] }[];
@@ -24,7 +28,7 @@ export type Uncertainty = Header & {
   kind: "uncertainty";
   unit: string; bounds: string; points: Estimate[];
 };
-export type Graph = Dependency | Sequence | SmallMultiples | Uncertainty | Violin;
+export type Graph = Dependency | Sequence | SmallMultiples | Uncertainty | Gantt | Violin;
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -143,6 +147,39 @@ function uncertainty(raw: Record<string, unknown>): raw is Uncertainty {
   return true;
 }
 
+// Round-trip to reject dates that Date.parse silently carries into the next month.
+function day(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-\d\d-\d\d$/.test(value) && !value.startsWith("0000") &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+}
+
+function gantt(value: Record<string, unknown>): value is Gantt {
+  const { zone, calendar, items } = value;
+  if (Object.keys(value).length !== 8 || calendar !== "all-days" || typeof zone !== "string" || zone.length > 80 ||
+      !/^(UTC|[A-Z][a-z]+(?:\/[A-Za-z0-9_+-]+){1,2})$/.test(zone) ||
+      !Array.isArray(items) || !items.length || items.length > 36) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+  } catch {
+    return false;
+  }
+  const ids = new Set<string>();
+  const dates: number[] = [];
+  for (const item of items) {
+    if (!record(item) || !identifier(item.id) ||
+        ids.has(item.id) || !words(item.label)) return false;
+    ids.add(item.id);
+    if ("at" in item) {
+      if (Object.keys(item).length !== 3 || !day(item.at)) return false;
+      dates.push(Date.parse(item.at));
+    } else {
+      if (Object.keys(item).length !== 4 || !day(item.start) || !day(item.end) || item.start >= item.end) return false;
+      dates.push(Date.parse(item.start), Date.parse(item.end));
+    }
+  }
+  return dates.length > items.length && Math.max(...dates) - Math.min(...dates) <= 92 * 86400000;
+}
+
 function violin(value: Record<string, unknown>): value is Violin {
   const { groups, unit } = value;
   if (Object.keys(value).length !== 7 || typeof unit !== "string" || !/^[A-Za-z0-9%°][A-Za-z0-9%°./-]{0,19}$/.test(unit) ||
@@ -165,6 +202,7 @@ export function readGraph(raw: unknown): Graph | undefined {
   if (!words(raw.finding)) return;
   if (raw.kind === "violin" && violin(raw)) return raw;
   if (raw.kind === "sequence" && sequence(raw)) return raw;
+  if (raw.kind === "gantt" && gantt(raw)) return raw;
   if (raw.kind === "dependency" && dependency(raw)) return raw;
   if (raw.kind === "uncertainty" && uncertainty(raw)) return raw;
 }

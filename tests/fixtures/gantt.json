@@ -1,0 +1,36 @@
+{
+  "gantt": {
+    "schema": 2, "kind": "gantt", "calendar": "all-days", "zone": "America/New_York",
+    "finding": "Reserve a second rig on February 29. Both trials need one.",
+    "caveat": "Planned days only. No hourly bookings.", "source": "Synthetic lab schedule",
+    "items": [
+      {"id": "a", "label": "Trial", "start": "2028-02-28", "end": "2028-03-01"},
+      {"id": "b", "label": "Trial", "start": "2028-02-29", "end": "2028-03-02"},
+      {"id": "check", "label": "Inspection", "at": "2028-03-01"},
+      {"id": "c", "label": "Calibration", "start": "2028-03-02", "end": "2028-03-03"},
+      {"id": "d", "label": "Weekend run", "start": "2028-03-11", "end": "2028-03-13"},
+      {"id": "done", "label": "Sign-off", "at": "2028-03-13"}
+    ]
+  },
+  "ganttText": [
+    "Finding: Reserve a second rig on February 29. Both trials need one.",
+    "Caveat: Planned days only. No hourly bookings.", "Source: Synthetic lab schedule",
+    "Calendar: America/New_York. All days count. Start included, end excluded. Milestones take no time.",
+    "Task a: Trial. 2028-02-28 to 2028-03-01. Overlaps: b.",
+    "Task b: Trial. 2028-02-29 to 2028-03-02. Overlaps: a.",
+    "Milestone check: Inspection. 2028-03-01.",
+    "Task c: Calibration. 2028-03-02 to 2028-03-03. No overlaps.",
+    "Task d: Weekend run. 2028-03-11 to 2028-03-13. No overlaps.",
+    "Milestone done: Sign-off. 2028-03-13."
+  ],
+  "invalid": [
+    {"holidays": ["2028-02-29"]}, {"zone": "Mars/Base"}, {"zone": "-05:00"}, {"calendar": "weekdays"}, {"items": []},
+    {"items": [{"id": "a", "label": "Trial", "start": "2027-02-29", "end": "2027-03-02"}]},
+    {"items": [{"id": "a", "label": "Trial", "start": "2028-03-01", "end": "2028-03-01"}]},
+    {"items": [{"id": "a", "label": "Trial", "start": "2028-03-02", "end": "2028-03-01"}]},
+    {"items": [{"id": "a", "label": "Trial", "start": "2028-03-01", "end": "2029-03-01"}]},
+    {"items": [{"id": "a", "label": "Trial", "start": "2028-03-01", "end": "2028-03-02", "at": "2028-03-01"}]},
+    {"items": [{"id": "a", "label": "Trial", "at": "2028-03-01T00:00:00Z"}]},
+    {"items": [{"id": "a", "label": "Trial", "at": "2028-03-01"}]}
+  ]
+}

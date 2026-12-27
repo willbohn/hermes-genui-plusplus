@@ -191,9 +191,11 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
         if cold and reviewed:
             jobs = json.loads((REPO / "tests/fixtures/graphs.json").read_bytes())
             forecast = json.loads((REPO / "tests/fixtures/uncertainty.json").read_bytes())
+            schedule = json.loads((REPO / "tests/fixtures/gantt.json").read_bytes())
             for cases, key, expected in ((jobs, "valid", "fallback"), (jobs, "impact", "impactText"),
                                          (jobs, "sequence", "sequenceText"), (jobs, "violin", "violinText"),
-                                         (jobs, "multiples", "multiplesText"), (forecast, "valid", "fallback")):
+                                         (jobs, "multiples", "multiplesText"), (forecast, "valid", "fallback"),
+                                         (schedule, "gantt", "ganttText")):
                 graph_id = reports.publish(root, cases[key])
                 legacy = http.get(f"/blocks/{graph_id}").json()
                 assert not tool.check_blocks(legacy["blocks"])
