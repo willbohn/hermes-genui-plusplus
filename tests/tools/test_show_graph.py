@@ -59,7 +59,7 @@ def test_graph_without_drawing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("case", ["sequence", "violin"])
+@pytest.mark.parametrize("case", ["sequence", "violin", "sankey"])
 def test_graph_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     root = tmp_path / "blocks"
     monkeypatch.setattr(reports.store, "default_root", lambda: root)
@@ -82,7 +82,8 @@ def test_refused_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         {"blocks": [request_block, request_block]},
         {"blocks": [{**request_block, "extra": 1}]},
         *({"blocks": [{"type": "graph", "graph": cases[key]}]}
-          for key in ("series", "malformed", "unknown", "invalidSequence", "terminalExit", "invalidViolin")),
+          for key in ("series", "malformed", "unknown", "invalidSequence", "terminalExit",
+                      "invalidViolin", "invalidSankey")),
     ]:
         assert show(params).startswith("Not drawn")
     assert not list(tmp_path.iterdir())

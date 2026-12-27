@@ -23,10 +23,11 @@ def saved(tmp_path: Path, case: str) -> "Report":
     return reports.read(root, address, revision=1)
 
 
-def test_service_panels_keep_complete_text_without_a_visual(tmp_path: Path) -> None:
+@pytest.mark.parametrize("case", ["multiples", "sankey"])
+def test_complete_text_without_a_visual(tmp_path: Path, case: str) -> None:
     output = importlib.import_module("hermes_genui.core.graph_visual")
-    result = output.select(saved(tmp_path, "multiples"))
-    assert result.text.splitlines() == CASES["multiplesText"]
+    result = output.select(saved(tmp_path, case))
+    assert result.text.splitlines() == CASES[case + "Text"]
     assert result.format is None and result.data is None and result.warning
 
 

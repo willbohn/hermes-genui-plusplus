@@ -31,7 +31,11 @@ export type Uncertainty = Header & {
   kind: "uncertainty";
   unit: string; bounds: string; points: Estimate[];
 };
-export type Graph = Dependency | Sequence | SmallMultiples | Uncertainty | Gantt | StateGraph | Violin;
+export type Sankey = Header & {
+  kind: "sankey"; unit: string; stages: Node[][];
+  flows: { source: string; target: string; value: number }[];
+};
+export type Graph = Dependency | Sequence | SmallMultiples | Uncertainty | Gantt | StateGraph | Violin | Sankey;
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -218,12 +222,39 @@ function violin(value: Record<string, unknown>): value is Violin {
   return true;
 }
 
+// A backward edge or a second unit invalidates the whole accounting, not just that ribbon.
+function sankey(raw: Record<string, unknown>): raw is Sankey {
+  const { unit, stages, flows } = raw;
+  if (Object.keys(raw).length !== 8 || typeof unit !== "string" || !/^[A-Za-z0-9%°][A-Za-z0-9%°./-]{0,19}$/.test(unit) ||
+      !Array.isArray(stages) || stages.length < 2 || stages.length > 36 || !Array.isArray(flows) || !flows.length ||
+      !stages.every(stage => Array.isArray(stage) && stage.length && stage.length <= 6)) return false;
+  const nodes = stages.flat();
+  if (nodes.length + flows.length > 36 || !nodeIds(nodes) || nodes.some(n => Object.keys(n).length !== 2)) return false;
+  const column = new Map<string, number>();
+  for (const [i, stage] of stages.entries()) for (const node of stage) column.set(node.id, i);
+  const seen = new Set<string>();
+  let sum = 0;
+  for (const flow of flows) {
+    if (!record(flow) || Object.keys(flow).length !== 3) return false;
+    const { source, target, value } = flow;
+    if (!identifier(source) || !identifier(target) || typeof value !== "number" || !Number.isSafeInteger(value) ||
+        value < 0) return false;
+    sum += value;
+    if (!Number.isSafeInteger(sum)) return false;
+    const start = column.get(source), pair = `${source}:${target}`;
+    if (start === undefined || column.get(target) !== start + 1 || seen.has(pair)) return false;
+    seen.add(pair);
+  }
+  return true;
+}
+
 export function readGraph(raw: unknown): Graph | undefined {
   if (!record(raw) || raw.schema !== 2 || !words(raw.caveat) || !words(raw.source)) return;
   if (raw.kind === "small_multiples" && multiples(raw)) return raw;
   if (!words(raw.finding)) return;
   if (raw.kind === "state" && state(raw)) return raw;
   if (raw.kind === "violin" && violin(raw)) return raw;
+  if (raw.kind === "sankey" && sankey(raw)) return raw;
   if (raw.kind === "sequence" && sequence(raw)) return raw;
   if (raw.kind === "gantt" && gantt(raw)) return raw;
   if (raw.kind === "dependency" && dependency(raw)) return raw;
