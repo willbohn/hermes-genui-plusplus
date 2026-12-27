@@ -29,11 +29,24 @@ Pass this request to `show_blocks` using its existing array of open objects:
 
 Use one graph on a fresh board without other options. This is a request to publish the whole board,
 not a block to nest or mix with other types. Text-only calls return the equivalent directly without saving.
-The request isn't advertised in the model menu. The tool draws `dependency`, `sequence`, `small_multiples`, `uncertainty` and `gantt`.
+The request isn't advertised in the model menu. The tool draws `dependency`, `sequence`, `small_multiples`, `uncertainty`, `gantt` and `sankey`.
 
 Both renderers show one row per prerequisite or leaf. Follow each arrow to a dependent, then find its
 row by ID. Multiple arrows to `ship` mean multiple requirements, not multiple releases. **Full graph data**
 opens the generated text and exact source JSON, even if drawing fails. The disclosure doesn't persist.
+
+## Audit a water balance
+
+The tank sent 100 L and the two outlets received 100 L. Can we close the audit? **Check both meters first.**
+Meter `A` took in 60 L but sent only 35 L to washing and 15 L to cooling. Meter `a` took in 40 L and
+sent 50 L to cooling. The 10 L of unmatched inflow at `A` and 10 L of unmatched outflow at `a` cancel in
+the overall balance. Neither proves a leak or explains the other.
+
+Use `sankey` from the [meter example](../tests/fixtures/graphs.json) as `graph` in the request above.
+Read from top to bottom. All bands use the same width per litre, even across a split or a join. Check the
+text below the diagram for small flows, crossings, zeros and unmatched amounts. **Full graph data** opens
+the original JSON. Legacy readers and Markdown show the same figures. The optional visual exporter returns
+that text with a warning instead of an image. `invalidSankey` reverses a flow and the tool refuses it.
 
 ## Decide whether to retry a lookup
 
@@ -108,8 +121,8 @@ with TemporaryDirectory() as home:
 ## Schema 2
 
 [project](graph.py) validates and generates the fallback together. Supply exactly `schema` (integer 2), `kind`,
-`caveat`, `source` and the fields below. Supply `finding` for dependency, sequence and series only. Small multiples
-compute the finding instead. The finding, qualifications and source are the first three visible text blocks.
+`caveat`, `source` and the fields below. Supply `finding` except for small multiples, which compute it.
+The finding, qualifications and source are the first three visible text blocks.
 Do not supply a second copy of the fallback. The writer refuses unknown fields, kinds or versions before writing.
 
 - **dependency** requires nonempty `nodes` and `edges`. Each node has a stable, case-sensitive `id` matching
@@ -120,6 +133,16 @@ Do not supply a second copy of the fallback. The writer refuses unknown fields, 
   Optional `failed` names one known job by ID. Its downstream jobs are those reachable by following one
   or more arrows. Downstream does not mean a job ran or failed. A cycle label requires a path back to the
   same ID. Without `failed`, the original text stays unchanged and the drawing doesn't infer a failure.
+- **sankey** requires a common `unit` (same syntax as series), `stages` and nonempty `flows`.
+  Supply at least two stages, each a list of 1 to 6 nodes with the same ID and label rules as jobs.
+  IDs are unique across stages. At most 36 nodes and flows combined fit beside the header and totals.
+  Each flow has a `source` ID, a `target` ID in the next stage and a nonnegative integer `value`.
+  Use each directed pair once. Convert to a smaller common unit for fractions. The sum of all flow
+  values must fit within 2^53 − 1. Zero stays in the text and source but has no band.
+  Sent counts only flows leaving the first stage. Received counts only those entering the last.
+  Each intermediate node compares its recorded inflow and outflow. An empty side contributes zero
+  to that sum. Excess on either side stays separate, even if another node has the opposite difference.
+  Include all measured flows and describe any gaps in `caveat`. No values are inferred.
 - **sequence** requires `actors` and nonempty `events`. Supply 2 to 8 actors in column order, each with an
   `id` and `label` as for a job. Each event has its own `id`, `at`, `sender`, `receiver`, `type` and `label`.
   Event IDs follow the same rules but are unique within the event list. Use two distinct actor IDs for the
@@ -226,5 +249,5 @@ a fresh address. If the source is invalid or missing, use a verified backup in i
 Run [the isolated checks](../tests/isolated-install.md) with `tests/core/test_graph.py` and
 `tests/test_standalone_graph.py` for migration failure, route parity and both shipped renderer entries.
 Run `tests/test_standalone_uncertainty.py` to check band positions against the forecast in both bundles.
-The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence, service, forecast and schedule fixtures in 0.5.0 and 0.4.1.
+The [rollback check](../spikes/rollback/README.md) also reads the dependency, sequence, service, forecast, schedule and water fixtures in 0.5.0 and 0.4.1.
 These are browser and API controls, not installed-client sign-off.
