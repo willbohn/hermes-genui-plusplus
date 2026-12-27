@@ -24,6 +24,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - [Graph schema 2](core/graph.md) keeps job IDs separate from labels and missing readings separate from zero.
   Readings use strictly increasing UTC timestamps with hours `00` to `23`. Both board routes return verified
   data alongside ordinary text. Older readers can use the text alone.
+- [Violin plots](core/graph.md#investigate-slow-requests) show how two samples with the same median can differ.
+  Every group shows its count. Small or nearly constant samples keep the dots without a smoothed curve.
 - [Sankey diagrams](core/graph.md#audit-a-water-balance) show where volume went. Desktop, Webapp and
   text readers report unmatched inflow and outflow separately, even when the overall totals agree.
 - [Sequence diagrams](core/graph.md#decide-whether-to-retry-a-lookup) show which attempt each service answered.

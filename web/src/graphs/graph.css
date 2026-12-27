@@ -39,6 +39,11 @@
   background: var(--hb-well); box-shadow: 0 1px var(--hb-line), 0 -1px var(--hb-line);
 }
 .hb-multiple ol { margin: 0; padding-inline-start: 2em; list-style: decimal; }
+.hb-violin { min-width: 0; overflow-wrap: anywhere; }
+.hb-violin section { padding: .6em 5px; border-bottom: 1px solid var(--hb-line); }
+.hb-violin svg { display: block; overflow: visible; }
+.hb-violin-scale { display: flex; gap: 1em; justify-content: space-between; }
+.hb-violin-scale span:only-child { margin: auto; }
 .hb-graph-data { white-space: pre-wrap; font-size: inherit; }
 .hb-graph-toggle {
   align-self: flex-start; max-width: 100%; color: inherit; background: var(--hb-well); font: inherit;

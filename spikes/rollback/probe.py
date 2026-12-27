@@ -194,6 +194,7 @@ def run(release: str, cold: bool, reviewed: bool) -> None:
             schedule = json.loads((REPO / "tests/fixtures/gantt.json").read_bytes())
             for cases, key, expected in ((jobs, "valid", "fallback"), (jobs, "impact", "impactText"),
                                          (jobs, "sequence", "sequenceText"), (jobs, "order", "orderText"),
+                                         (jobs, "violin", "violinText"),
                                          (jobs, "sankey", "sankeyText"),
                                          (jobs, "multiples", "multiplesText"), (forecast, "valid", "fallback"),
                                          (schedule, "gantt", "ganttText")):
