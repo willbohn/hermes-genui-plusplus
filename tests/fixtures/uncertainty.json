@@ -1,0 +1,33 @@
+{
+  "valid": {
+    "schema": 2, "kind": "uncertainty",
+    "finding": "Keep frost protection on. The 03:00 forecast spans freezing.",
+    "caveat": "No forecast at 02:00 UTC. No bounds at 05:00 UTC.",
+    "source": "Synthetic hourly greenhouse forecast",
+    "unit": "°C", "bounds": "10th and 90th percentiles of predicted temperature",
+    "points": [
+      {"at": "2028-02-29T01:00:00Z", "value": 2, "lower": 1, "upper": 3},
+      {"at": "2028-02-29T02:00:00Z", "value": null, "lower": null, "upper": null},
+      {"at": "2028-02-29T03:00:00Z", "value": 0.5, "lower": -2, "upper": 2},
+      {"at": "2028-02-29T04:00:00Z", "value": 0, "lower": 0, "upper": 0},
+      {"at": "2028-02-29T05:00:00Z", "value": 1, "lower": null, "upper": null}
+    ]
+  },
+  "fallback": [
+    "Finding: Keep frost protection on. The 03:00 forecast spans freezing.",
+    "Caveat: No forecast at 02:00 UTC. No bounds at 05:00 UTC.",
+    "Source: Synthetic hourly greenhouse forecast",
+    "Bounds (°C): 10th and 90th percentiles of predicted temperature",
+    "2028-02-29T01:00:00Z: estimate 2 °C, lower 1 °C, upper 3 °C",
+    "2028-02-29T02:00:00Z: estimate missing, bounds missing (°C)",
+    "2028-02-29T03:00:00Z: estimate 0.5 °C, lower -2 °C, upper 2 °C",
+    "2028-02-29T04:00:00Z: estimate 0 °C, lower 0 °C, upper 0 °C",
+    "2028-02-29T05:00:00Z: estimate 1 °C, bounds missing (°C)"
+  ],
+  "inverted": {
+    "schema": 2, "kind": "uncertainty", "finding": "Check forecast.",
+    "caveat": "One reading.", "source": "Synthetic forecast", "unit": "°C",
+    "bounds": "10th and 90th percentiles of predicted temperature",
+    "points": [{"at": "2028-02-29T03:00:00Z", "value": 0.5, "lower": 2, "upper": -2}]
+  }
+}

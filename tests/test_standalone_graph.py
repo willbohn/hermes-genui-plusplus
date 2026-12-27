@@ -147,6 +147,12 @@ def check_violin(cdp: CDP, size: int) -> None:
     assert cdp.js("[...document.querySelectorAll('.hb-violin strong')].map(el => el.innerText)") == [
         cases["violinText"][i] for i in (3, 6, 9, 11, 12)
     ]
+    # A right-to-left host must not swap the axis endpoints while leaving the dots in place.
+    cdp.js("document.documentElement.dir = 'rtl'")
+    assert cdp.js("""[...document.querySelectorAll('.hb-violin-scale')].map(scale =>
+      [...scale.children].sort((a,b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+        .map(el => el.textContent))""") == [["20 ms", "80 ms"]] * 4
+    cdp.js("document.documentElement.dir = 'ltr'")
     # Recover the 20..80 ms readings from screen coordinates, including repeats and empty groups.
     rows = cdp.js("""[...document.querySelectorAll('.hb-violin section')].map(row => {
       const svg = row.querySelector('svg');

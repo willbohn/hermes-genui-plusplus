@@ -40,3 +40,18 @@
   border: 1px solid currentColor; border-radius: .5em; padding: .4em .7em; cursor: pointer;
 }
 .hb-graph-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+.hb-uncertainty { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.hb-observation { margin-top: .75em; }
+.hb-band-track { position: relative; margin: .3em .6em; height: 1em; }
+.hb-band, .hb-estimate { position: absolute; top: 50%; background: currentColor; }
+.hb-band { height: .45em; transform: translateY(-50%); }
+.hb-band::before, .hb-band::after {
+  content: ""; position: absolute; top: -.2em; height: .85em; border-left: 2px solid currentColor;
+}
+.hb-band::before { left: 0; }
+.hb-band::after { right: 0; }
+.hb-estimate {
+  box-sizing: border-box; width: 1em; height: 1em; border-radius: 50%; border: .13em solid var(--hb-well);
+  transform: translate(-50%, -50%);
+}

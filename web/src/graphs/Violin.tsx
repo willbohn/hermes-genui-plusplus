@@ -51,7 +51,7 @@ export function ViolinDiagram({ graph: { groups, unit } }: { graph: Violin }) {
   const all = groups.flatMap(g => g.values);
   const low = Math.min(...all), high = Math.max(...all);
   const x = (v: number) => low === high ? 50 : 100 * ((v - low) / (high - low));
-  return <div className="hb-violin">
+  return <div className="hb-violin" dir="ltr">
     {all.length > 0 && <div>Dots show samples. Curve height shows density relative to each group's peak, not count.</div>}
     {groups.map(({ label, values }) => {
       const { mode, heights } = profile(values);
