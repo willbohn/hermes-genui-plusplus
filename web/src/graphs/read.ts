@@ -9,6 +9,9 @@ type Message = Node & { at: string; sender: string; receiver: string } & (
   { type: "call" } | { type: "retry" | "response"; ref: string }
 );
 export type Sequence = Header & { kind: "sequence"; actors: Node[]; events: Message[] };
+export type StateGraph = Header & {
+  kind: "state"; nodes: Node[]; initial: string; terminals: string[]; transitions: [string, string, string][];
+};
 export type Gantt = Header & {
   kind: "gantt"; calendar: "all-days"; zone: string;
   items: (Node & ({ start: string; end: string } | { at: string }))[];
@@ -29,7 +32,7 @@ export type Sankey = Header & {
   kind: "sankey"; unit: string; stages: Node[][];
   flows: { source: string; target: string; value: number }[];
 };
-export type Graph = Dependency | Sequence | SmallMultiples | Uncertainty | Gantt | Sankey;
+export type Graph = Dependency | Sequence | SmallMultiples | Uncertainty | Gantt | StateGraph | Sankey;
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -50,6 +53,25 @@ function nodeIds(nodes: unknown[]): Set<string> | undefined {
     ids.add(node.id);
   }
   return ids;
+}
+
+function state(value: Record<string, unknown>): value is StateGraph {
+  const { nodes, initial, terminals, transitions } = value;
+  if (!Array.isArray(nodes) || !nodes.length || !Array.isArray(transitions) || !transitions.length ||
+      nodes.length + transitions.length > 37 || !Array.isArray(terminals)) return false;
+  const ids = nodeIds(nodes);
+  if (!ids || typeof initial !== "string" || !ids.has(initial) || terminals.length > ids.size) return false;
+  const sinks = new Set(ids);
+  const seen = new Set<string>();
+  for (const edge of transitions) {
+    if (!Array.isArray(edge) || edge.length !== 3 || !ids.has(edge[0]) || !ids.has(edge[1]) || !words(edge[2]))
+      return false;
+    const key = edge.join(":"); // Only the last field (condition) can contain a colon.
+    if (seen.has(key)) return false;
+    seen.add(key);
+    sinks.delete(edge[0]);
+  }
+  return terminals.every(id => sinks.delete(id)) && !sinks.size;
 }
 
 // Match whole UTC seconds exactly. Date.parse alone normalizes invalid dates and 24:00.
@@ -211,6 +233,7 @@ export function readGraph(raw: unknown): Graph | undefined {
   if (!record(raw) || raw.schema !== 2 || !words(raw.caveat) || !words(raw.source)) return;
   if (raw.kind === "small_multiples" && multiples(raw)) return raw;
   if (!words(raw.finding)) return;
+  if (raw.kind === "state" && state(raw)) return raw;
   if (raw.kind === "sankey" && sankey(raw)) return raw;
   if (raw.kind === "sequence" && sequence(raw)) return raw;
   if (raw.kind === "gantt" && gantt(raw)) return raw;

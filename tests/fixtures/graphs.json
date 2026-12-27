@@ -121,6 +121,36 @@
     "unit": "ms",
     "points": [{"at": "2028-02-29T23:59:59Z", "value": 0}, {"at": "2028-03-01T00:00:00Z", "value": null}]
   },
+  "order": {
+    "schema": 2, "kind": "state",
+    "finding": "Send an edited order back to review before shipping.",
+    "caveat": "Rules only. No order history.", "source": "Synthetic order policy",
+    "initial": "check", "terminals": ["sent", "void"],
+    "nodes": [
+      {"id": "check", "label": "Review"}, {"id": "ready", "label": "Approved"},
+      {"id": "sent", "label": "Shipped"}, {"id": "void", "label": "Cancelled"}
+    ],
+    "transitions": [
+      ["check", "check", "Evidence pending"], ["check", "ready", "Checks passed"],
+      ["check", "void", "Rejected"], ["ready", "check", "Address changed"],
+      ["ready", "check", "Quantity changed"], ["ready", "sent", "Carrier collected"]
+    ]
+  },
+  "orderText": [
+    "Finding: Send an edited order back to review before shipping.",
+    "Caveat: Rules only. No order history.", "Source: Synthetic order policy",
+    "State check (initial): Review", "State ready: Approved",
+    "State sent (terminal): Shipped", "State void (terminal): Cancelled",
+    "From check to check when: Evidence pending", "From check to ready when: Checks passed",
+    "From check to void when: Rejected", "From ready to check when: Address changed",
+    "From ready to check when: Quantity changed", "From ready to sent when: Carrier collected"
+  ],
+  "terminalExit": {
+    "schema": 2, "kind": "state", "finding": "Invalid exit.", "caveat": "Example only.", "source": "Fixture",
+    "initial": "a", "terminals": ["b"],
+    "nodes": [{"id": "a", "label": "Open"}, {"id": "b", "label": "Closed"}],
+    "transitions": [["a", "b", "Finished"], ["b", "a", "Reopened"]]
+  },
   "malformed": {
     "schema": 2, "kind": "dependency",
     "finding": "Hold release until Build passes.", "caveat": "Timing unknown.", "source": "Job log",

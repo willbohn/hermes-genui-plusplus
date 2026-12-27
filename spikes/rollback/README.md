@@ -47,9 +47,9 @@ env -i PATH="$PATH" HOME="$d" HERMES_HOME="$d/profile" TMPDIR="$d" UV_CACHE_DIR=
 
 The cold, revised case on each pin also opens [schema 2 boards](../../core/graph.md). The legacy checker and
 shipped directive must accept every line of both dependency examples, the sequence trace with tied replies,
-the water audit with offsetting meter differences, the lab schedule with overlapping trials and milestones,
-and the service comparison with half its API readings
-missing. The local reader then recovers each exact graph. The checklist scenarios below still use schema 1.
+the water audit with offsetting meter differences, the lab schedule with overlapping trials and milestones, and the service comparison with half its API readings
+missing. The order must keep both returns to review and both terminal states.
+The local reader then recovers each exact graph. The checklist scenarios below still use schema 1.
 
 ## Observations in offline Chromium 159
 
