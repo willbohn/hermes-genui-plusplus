@@ -99,5 +99,18 @@ export function portableWord(code: PortableCode): string {
   return PORTABLE_WORDS[code];
 }
 
-/** The word for a door that answered nothing at all — the ask itself failed. */
-export const PORTABLE_FETCH_WORD = "The report could not be fetched. Nothing was saved — try again.";
+// Hosts may return a JSON error or reject the request. Never display raw server errors.
+export function portableFailure(error: unknown): string {
+  if (error && typeof error === "object") {
+    const status = "status" in error ? error.status : undefined;
+    const reason = "error" in error ? error.error : undefined;
+    if (status === 409 || reason === "reopen the current board") {
+      return "The board changed. Reopen the current board to export it. Nothing was saved.";
+    }
+    if (status === 413 || reason === "report too large for download") {
+      return "Report too large. Use the local report command. Nothing was saved.";
+    }
+    if ("error" in error) return portableWord("refused");
+  }
+  return "The report could not be fetched. Nothing was saved. Reopen the board or use the local report command.";
+}

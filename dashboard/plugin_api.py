@@ -310,7 +310,8 @@ async def get_block(block_id: str, version: str | None = None, portable: str | N
     # (core/readBlocks.ts) reads the words it knows, as it always did. With ?version=N it is that version's
     # envelope, the same board this answer describes.
     answer = {"blocks": store.blocks_of(board), "stored": _json_ready(board)}
-    if portable == "1" and version is None and root is not None and root == store.default_root():
+    if (portable == "1" and version is None and root is not None and root == store.default_root()
+            and not root.is_symlink() and not (root / f"{block_id}.json").is_symlink()):
         if ref := _portable_ref(root, block_id, board):
             answer["portable_ref"] = ref
     if version is None and (graph := _graph(root, block_id, board)) is not None:

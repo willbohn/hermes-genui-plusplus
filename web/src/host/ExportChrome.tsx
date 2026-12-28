@@ -28,7 +28,7 @@ import type { Block } from "../registry";
 import type { ChartSpec } from "../blocks/chart/chartData";
 import { chartFileBase, chartPng, fileBase, jsonFile, markdownFile, saveBlob, tableCsvBlob } from "../lib/export";
 import { BlockActions } from "./actions";
-import { parsePortableAnswer, portableWord, PORTABLE_FETCH_WORD } from "./portable";
+import { parsePortableAnswer, portableFailure, portableWord } from "./portable";
 import { getSlotStatus, setSlotStatus, settleSlots, type SlotDraw } from "../core/slotDraw";
 
 /** One exportable block as the walk found it: its data, its drawn element, and where its corner sits (host px). */
@@ -119,23 +119,22 @@ export function useExportChrome(args: {
   const [lit, setLit] = useState<number | null>(null);   // which corner the pointer asked to see
   const [said, setSaid] = useState<Candidate | null>(null); // which corner failed
   const [open, setOpen] = useState(false);
-  const menuEpoch = useRef(0);
   const [failed, setFailed] = useState<string | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const [zipBusy, setZipBusy] = useState(false);
+  const [pendingFormat, setPendingFormat] = useState<"Markdown" | "ZIP" | null>(null);
   const [zipNote, setZipNote] = useState<string | null>(null);
-  const activeZip = useRef<symbol | null>(null);
+  const activeExport = useRef<symbol | null>(null);
   // Invalidate before paint, even if the next chat has an identical board or a retry is already pending.
   useLayoutEffect(() => {
-    setZipBusy(false);
+    setPendingFormat(null);
     setZipNote(null);
     setFailed(null);
-    return () => { activeZip.current = null; };
+    return () => { activeExport.current = null; };
   }, [open, boardId, drawnVersion, portableRef, actions.sessionScope, stored]);
 
   function closeMenu() {
-    activeZip.current = null;
+    activeExport.current = null;
     setOpen(false);
   }
 
@@ -359,80 +358,50 @@ export function useExportChrome(args: {
    *  version is refused rather than guessed: nothing is ever written from a guess — no id, no door, no
    *  answer, no version on screen, and the word says so. */
   async function runBoard(kind: "markdown" | "json" | "portable"): Promise<void> {
-    if (activeZip.current !== null) return;
+    if (activeExport.current !== null) return;
     const base = `board-${boardId ?? "board"}`;
-    const epoch = menuEpoch.current;
-    const isCurrent = () => epoch === menuEpoch.current;
-    const done = () => {
-      if (!isCurrent()) return;  // a stale answer must not close a menu reopened while it waited
-      setFailed(null);
-      closeMenu();
-      menuButtonRef.current?.focus();
-    };
-    const fail = (message = "Nothing was exported.") => {
-      if (isCurrent()) setFailed(message);
-    };
-    if (kind === "markdown") {
-      if (!boardId || !actions.rest || drawnVersion === null) {
-        fail();  // the screen's version is not identifiable: refuse, never guess
-        return;
-      }
-      try {
+    const request = Symbol();
+    const isCurrent = () => activeExport.current === request && menuRef.current !== null;
+    activeExport.current = request;
+    setFailed(null);
+    setZipNote(null);
+    try {
+      if (kind === "markdown") {
+        if (!boardId || !actions.rest || drawnVersion === null) return setFailed("Nothing was exported.");
+        setPendingFormat("Markdown");
         const answer = await actions.rest(`/blocks/${boardId}/markdown?version=${drawnVersion}`);
+        if (!isCurrent()) return;
         const text = (answer as { markdown?: unknown } | null)?.markdown;
-        if (typeof text !== "string") {
-          fail();  // an answer that does not carry the words writes no file
-          return;
-        }
+        if (typeof text !== "string") return setFailed("Nothing was exported.");
         if (!text.trim() || (answer && typeof answer === "object" && "error" in answer)) {
-          fail("Incomplete Markdown response. Nothing was exported.");
-          return;
+          return setFailed("Incomplete Markdown response. Nothing was exported.");
         }
         saveBlob(new Blob([markdownFile(text)], { type: "text/markdown;charset=utf-8" }), `${base}.md`);
-        done();
-      } catch {
-        fail();  // a door that answers "gone" writes no file
-      }
-      return;
-    }
-    if (kind === "portable") {
-      if (!portable) return;
-      const { rest, ref, version } = portable;
-      const request = Symbol();
-      activeZip.current = request;
-      setZipBusy(true);
-      setFailed(null);
-      setZipNote(null);
-      try {
+      } else if (kind === "portable") {
+        if (!portable) return setFailed("Nothing was exported.");
+        const { rest, ref, version } = portable;
+        setPendingFormat("ZIP");
         const answer = await rest(`/blocks/${boardId}/portable?version=${version}&ref=${ref}`);
-        if (activeZip.current !== request || !menuRef.current) return;
+        if (!isCurrent()) return;
         const parsed = parsePortableAnswer(answer, { ref, version });
         if (!parsed.ok) {
-          fail(portableWord(parsed.code));
-          return;
+          return setFailed(parsed.code === "refused" ? portableFailure(answer) : portableWord(parsed.code));
         }
         saveBlob(new Blob([parsed.bytes], { type: "application/zip" }), `${base}-v${version}.zip`);
-        if (parsed.warnings.length) setZipNote(parsed.warnings.join(" "));
-        else done();
-      } catch {
-        if (activeZip.current === request) fail(PORTABLE_FETCH_WORD);
-      } finally {
-        if (activeZip.current === request) {
-          activeZip.current = null;
-          setZipBusy(false);
-        }
+        if (parsed.warnings.length) return setZipNote(parsed.warnings.join(" "));
+      } else {
+        if (stored == null) return setFailed("Nothing was exported.");
+        saveBlob(new Blob([jsonFile(stored)], { type: "application/json" }), `${base}.json`);
       }
-      return;
-    }
-    if (stored === null || stored === undefined) {
-      fail();
-      return;
-    }
-    try {
-      saveBlob(new Blob([jsonFile(stored)], { type: "application/json" }), `${base}.json`);
-      done();
-    } catch {
-      fail();
+      closeMenu();
+      menuButtonRef.current?.focus();
+    } catch (error) {
+      if (isCurrent()) setFailed(kind === "portable" ? portableFailure(error) : "Nothing was exported.");
+    } finally {
+      if (activeExport.current === request) {
+        activeExport.current = null;
+        setPendingFormat(null);
+      }
     }
   }
 
@@ -454,7 +423,7 @@ export function useExportChrome(args: {
   const menu = (
     <button ref={menuButtonRef} type="button" className="hb-export"
       aria-label="Export board" aria-haspopup="menu"
-      aria-expanded={open} onClick={() => { menuEpoch.current += 1; if (open) closeMenu(); else setOpen(true); }}>
+      aria-expanded={open} onClick={() => { if (open) closeMenu(); else setOpen(true); }}>
       <IconDownload />
     </button>
   );
@@ -470,11 +439,11 @@ export function useExportChrome(args: {
   const popover = open && (
     <div ref={menuRef} className="hb-export-menu" role="menu" aria-label="Export the whole board"
       onKeyDown={menuKeys} onBlur={blurAway}>
-      <button type="button" role="menuitem" aria-disabled={zipBusy} onClick={() => void runBoard("markdown")}>Markdown</button>
-      <button type="button" role="menuitem" aria-disabled={zipBusy} onClick={() => void runBoard("json")}>JSON</button>
+      <button type="button" role="menuitem" aria-disabled={!!pendingFormat} onClick={() => void runBoard("markdown")}>Markdown</button>
+      <button type="button" role="menuitem" aria-disabled={!!pendingFormat} onClick={() => void runBoard("json")}>JSON</button>
       {portable && (
         <button type="button" role="menuitem" className="hb-export-portable"
-          aria-disabled={zipBusy} aria-busy={zipBusy}
+          aria-disabled={!!pendingFormat} aria-busy={pendingFormat === "ZIP"}
           onClick={() => void runBoard("portable")}>Portable report (.zip)</button>
       )}
       <div className="hb-export-scope">{portable ? "Markdown / JSON" : "Board"} {version} · {args.projectionOnly || stored == null || partialSnapshot(stored) || drawnVersion === null
@@ -485,13 +454,13 @@ export function useExportChrome(args: {
           ZIP: exact saved data from this saved board, including hidden rows. No answers or history.
         </div>
       )}
-      {zipBusy && <div className="hb-export-scope" role="status">Preparing ZIP…</div>}
+      {pendingFormat && <div className="hb-export-scope" role="status">Preparing {pendingFormat}…</div>}
       {zipNote && (
         <div className="hb-export-scope hb-export-portable-note" role="status" aria-live="polite">
           Incomplete ZIP: {zipNote}
         </div>
       )}
-      {failed && <div className="hb-export-scope">Check the saved version or try again.</div>}
+      {failed && !portable && <div className="hb-export-scope">Check the saved version or try again.</div>}
       {failed && <div className="hb-export-failed" role="status" aria-live="polite">{failed}</div>}
     </div>
   );

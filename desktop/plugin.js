@@ -14748,7 +14748,20 @@ var PORTABLE_WORDS = {
 function portableWord(code) {
   return PORTABLE_WORDS[code];
 }
-var PORTABLE_FETCH_WORD = "The report could not be fetched. Nothing was saved \u2014 try again.";
+function portableFailure(error) {
+  if (error && typeof error === "object") {
+    const status3 = "status" in error ? error.status : void 0;
+    const reason = "error" in error ? error.error : void 0;
+    if (status3 === 409 || reason === "reopen the current board") {
+      return "The board changed. Reopen the current board to export it. Nothing was saved.";
+    }
+    if (status3 === 413 || reason === "report too large for download") {
+      return "Report too large. Use the local report command. Nothing was saved.";
+    }
+    if ("error" in error) return portableWord("refused");
+  }
+  return "The report could not be fetched. Nothing was saved. Reopen the board or use the local report command.";
+}
 
 // src/host/ExportChrome.tsx
 import { Fragment as Fragment36, jsx as jsx93, jsxs as jsxs83 } from "react/jsx-runtime";
@@ -14788,23 +14801,22 @@ function useExportChrome(args) {
   const [lit, setLit] = useState40(null);
   const [said, setSaid] = useState40(null);
   const [open, setOpen] = useState40(false);
-  const menuEpoch = useRef27(0);
   const [failed, setFailed] = useState40(null);
   const menuButtonRef = useRef27(null);
   const menuRef = useRef27(null);
-  const [zipBusy, setZipBusy] = useState40(false);
+  const [pendingFormat, setPendingFormat] = useState40(null);
   const [zipNote, setZipNote] = useState40(null);
-  const activeZip = useRef27(null);
+  const activeExport = useRef27(null);
   useLayoutEffect13(() => {
-    setZipBusy(false);
+    setPendingFormat(null);
     setZipNote(null);
     setFailed(null);
     return () => {
-      activeZip.current = null;
+      activeExport.current = null;
     };
   }, [open, boardId2, drawnVersion, portableRef, actions.sessionScope, stored3]);
   function closeMenu() {
-    activeZip.current = null;
+    activeExport.current = null;
     setOpen(false);
   }
   function scan() {
@@ -14970,80 +14982,50 @@ function useExportChrome(args) {
     }
   }
   async function runBoard(kind) {
-    if (activeZip.current !== null) return;
+    if (activeExport.current !== null) return;
     const base = `board-${boardId2 ?? "board"}`;
-    const epoch = menuEpoch.current;
-    const isCurrent = () => epoch === menuEpoch.current;
-    const done = () => {
-      if (!isCurrent()) return;
-      setFailed(null);
-      closeMenu();
-      menuButtonRef.current?.focus();
-    };
-    const fail2 = (message = "Nothing was exported.") => {
-      if (isCurrent()) setFailed(message);
-    };
-    if (kind === "markdown") {
-      if (!boardId2 || !actions.rest || drawnVersion === null) {
-        fail2();
-        return;
-      }
-      try {
+    const request = /* @__PURE__ */ Symbol();
+    const isCurrent = () => activeExport.current === request && menuRef.current !== null;
+    activeExport.current = request;
+    setFailed(null);
+    setZipNote(null);
+    try {
+      if (kind === "markdown") {
+        if (!boardId2 || !actions.rest || drawnVersion === null) return setFailed("Nothing was exported.");
+        setPendingFormat("Markdown");
         const answer = await actions.rest(`/blocks/${boardId2}/markdown?version=${drawnVersion}`);
+        if (!isCurrent()) return;
         const text = answer?.markdown;
-        if (typeof text !== "string") {
-          fail2();
-          return;
-        }
+        if (typeof text !== "string") return setFailed("Nothing was exported.");
         if (!text.trim() || answer && typeof answer === "object" && "error" in answer) {
-          fail2("Incomplete Markdown response. Nothing was exported.");
-          return;
+          return setFailed("Incomplete Markdown response. Nothing was exported.");
         }
         saveBlob(new Blob([markdownFile(text)], { type: "text/markdown;charset=utf-8" }), `${base}.md`);
-        done();
-      } catch {
-        fail2();
-      }
-      return;
-    }
-    if (kind === "portable") {
-      if (!portable) return;
-      const { rest, ref, version: version3 } = portable;
-      const request = /* @__PURE__ */ Symbol();
-      activeZip.current = request;
-      setZipBusy(true);
-      setFailed(null);
-      setZipNote(null);
-      try {
+      } else if (kind === "portable") {
+        if (!portable) return setFailed("Nothing was exported.");
+        const { rest, ref, version: version3 } = portable;
+        setPendingFormat("ZIP");
         const answer = await rest(`/blocks/${boardId2}/portable?version=${version3}&ref=${ref}`);
-        if (activeZip.current !== request || !menuRef.current) return;
+        if (!isCurrent()) return;
         const parsed = parsePortableAnswer(answer, { ref, version: version3 });
         if (!parsed.ok) {
-          fail2(portableWord(parsed.code));
-          return;
+          return setFailed(parsed.code === "refused" ? portableFailure(answer) : portableWord(parsed.code));
         }
         saveBlob(new Blob([parsed.bytes], { type: "application/zip" }), `${base}-v${version3}.zip`);
-        if (parsed.warnings.length) setZipNote(parsed.warnings.join(" "));
-        else done();
-      } catch {
-        if (activeZip.current === request) fail2(PORTABLE_FETCH_WORD);
-      } finally {
-        if (activeZip.current === request) {
-          activeZip.current = null;
-          setZipBusy(false);
-        }
+        if (parsed.warnings.length) return setZipNote(parsed.warnings.join(" "));
+      } else {
+        if (stored3 == null) return setFailed("Nothing was exported.");
+        saveBlob(new Blob([jsonFile(stored3)], { type: "application/json" }), `${base}.json`);
       }
-      return;
-    }
-    if (stored3 === null || stored3 === void 0) {
-      fail2();
-      return;
-    }
-    try {
-      saveBlob(new Blob([jsonFile(stored3)], { type: "application/json" }), `${base}.json`);
-      done();
-    } catch {
-      fail2();
+      closeMenu();
+      menuButtonRef.current?.focus();
+    } catch (error) {
+      if (isCurrent()) setFailed(kind === "portable" ? portableFailure(error) : "Nothing was exported.");
+    } finally {
+      if (activeExport.current === request) {
+        activeExport.current = null;
+        setPendingFormat(null);
+      }
     }
   }
   const bind = {
@@ -15067,7 +15049,6 @@ function useExportChrome(args) {
       "aria-haspopup": "menu",
       "aria-expanded": open,
       onClick: () => {
-        menuEpoch.current += 1;
         if (open) closeMenu();
         else setOpen(true);
       },
@@ -15090,16 +15071,16 @@ function useExportChrome(args) {
       onKeyDown: menuKeys,
       onBlur: blurAway,
       children: [
-        /* @__PURE__ */ jsx93("button", { type: "button", role: "menuitem", "aria-disabled": zipBusy, onClick: () => void runBoard("markdown"), children: "Markdown" }),
-        /* @__PURE__ */ jsx93("button", { type: "button", role: "menuitem", "aria-disabled": zipBusy, onClick: () => void runBoard("json"), children: "JSON" }),
+        /* @__PURE__ */ jsx93("button", { type: "button", role: "menuitem", "aria-disabled": !!pendingFormat, onClick: () => void runBoard("markdown"), children: "Markdown" }),
+        /* @__PURE__ */ jsx93("button", { type: "button", role: "menuitem", "aria-disabled": !!pendingFormat, onClick: () => void runBoard("json"), children: "JSON" }),
         portable && /* @__PURE__ */ jsx93(
           "button",
           {
             type: "button",
             role: "menuitem",
             className: "hb-export-portable",
-            "aria-disabled": zipBusy,
-            "aria-busy": zipBusy,
+            "aria-disabled": !!pendingFormat,
+            "aria-busy": pendingFormat === "ZIP",
             onClick: () => void runBoard("portable"),
             children: "Portable report (.zip)"
           }
@@ -15112,12 +15093,16 @@ function useExportChrome(args) {
           args.projectionOnly || stored3 == null || partialSnapshot(stored3) || drawnVersion === null ? "Incomplete: snapshot only. Original unavailable here." : partialSnapshot(blocks) ? "Incomplete table. Check the saved JSON." : "All saved rows. Filters do not apply."
         ] }),
         portable && /* @__PURE__ */ jsx93("div", { className: "hb-export-scope hb-export-portable-scope", children: "ZIP: exact saved data from this saved board, including hidden rows. No answers or history." }),
-        zipBusy && /* @__PURE__ */ jsx93("div", { className: "hb-export-scope", role: "status", children: "Preparing ZIP\u2026" }),
+        pendingFormat && /* @__PURE__ */ jsxs83("div", { className: "hb-export-scope", role: "status", children: [
+          "Preparing ",
+          pendingFormat,
+          "\u2026"
+        ] }),
         zipNote && /* @__PURE__ */ jsxs83("div", { className: "hb-export-scope hb-export-portable-note", role: "status", "aria-live": "polite", children: [
           "Incomplete ZIP: ",
           zipNote
         ] }),
-        failed && /* @__PURE__ */ jsx93("div", { className: "hb-export-scope", children: "Check the saved version or try again." }),
+        failed && !portable && /* @__PURE__ */ jsx93("div", { className: "hb-export-scope", children: "Check the saved version or try again." }),
         failed && /* @__PURE__ */ jsx93("div", { className: "hb-export-failed", role: "status", "aria-live": "polite", children: failed })
       ]
     }

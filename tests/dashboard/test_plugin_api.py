@@ -145,11 +145,15 @@ def own(tmp_path, monkeypatch):
     return TestClient(app), api, blocks
 
 
-@pytest.mark.parametrize("case", ["valid", "sankey"])
+@pytest.mark.parametrize("case", [
+    "valid", "impact", "sequence", "order", "multiples", "gantt", "violin", "uncertainty", "sankey",
+])
 def test_portable_zip_matches_local_report(own, tmp_path: Path, case: str) -> None:
     http, api, root = own
     portable = api._pkg_module("core.portable")
-    graph = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())[case]
+    fixture = case if case in ("gantt", "uncertainty") else "graphs"
+    data = json.loads((ROOT / f"tests/fixtures/{fixture}.json").read_bytes())
+    graph = data["valid" if case == "uncertainty" else case]
     key = portable.reports.publish(root, graph)
     api.store.save_state(key, {"answer": "not in the download"}, root)
     url = f"/blocks/{key}"
@@ -177,6 +181,17 @@ def test_portable_zip_matches_local_report(own, tmp_path: Path, case: str) -> No
         assert archive.namelist() == ["report.md"]
         text = archive.read("report.md")
         assert b"Degraded export" in text and b"pp_source" not in text and b"~~~mermaid" not in text
+
+
+def test_portable_zip_not_offered_for_a_symlinked_store(own, tmp_path, monkeypatch):
+    http, api, root = own
+    board = [{"type": "text", "text": "Still readable"}]
+    key = api.store.save(board, root=root)
+    alias = tmp_path / "alias"
+    alias.symlink_to(root, target_is_directory=True)
+    monkeypatch.setattr(api.store, "default_root", lambda: alias)
+    view = http.get(f"/blocks/{key}?portable=1").json()
+    assert view["stored"] == board and "portable_ref" not in view
 
 
 def test_portable_zip_only_uses_the_drawn_board_in_the_effective_profile(own, tmp_path, monkeypatch):

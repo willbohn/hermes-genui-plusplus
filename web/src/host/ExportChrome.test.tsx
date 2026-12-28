@@ -790,7 +790,37 @@ describe("the portable act — one ask, one ZIP", () => {
     const items = await openMenu(t);
     fireEvent.click(items[2]);
     await waitFor(() => expect(t.tag.querySelector(".hb-export-failed")!.textContent)
-      .toBe("The report could not be fetched. Nothing was saved — try again."));
+      .toBe("The report could not be fetched. Nothing was saved. Reopen the board or use the local report command."));
+    expect(files).toEqual([]);
+  });
+  it("keeps ZIP unavailable until a pending Markdown request finishes or the menu closes", async () => {
+    const files = watchDownloads();
+    let finish!: (value: unknown) => void;
+    const rest = vi.fn(() => new Promise<unknown>((resolve) => { finish = resolve; }));
+    const t = await drawnTag([HEAD], { scope: SCOPE, ref: REF, rest });
+    const [markdown, , zip] = await openMenu(t);
+    fireEvent.click(markdown);
+    expect(zip.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(zip);
+    expect(rest).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ markdown: "Ready" }));
+    expect(files.map((f) => f.name)).toEqual(["board-7f3a09bc.md"]);
+    expect((await openMenu(t))[2].getAttribute("aria-disabled")).toBe("false");
+  });
+  it.each([
+    [409, "reopen the current board", "Reopen the current board"],
+    [413, "report too large for download", "local report command"],
+  ] as const)("explains how to recover from HTTP %i", async (status, error, advice) => {
+    const files = watchDownloads();
+    const rest = vi.fn().mockRejectedValueOnce(Object.assign(new Error("request failed"), { status }))
+      .mockResolvedValueOnce({ error });
+    const t = await drawnTag([HEAD], { scope: SCOPE, ref: REF, rest });
+    const zip = (await openMenu(t))[2];
+    for (const count of [1, 2]) {
+      fireEvent.click(zip);
+      await waitFor(() => expect(t.tag.querySelector('[role="status"]')?.textContent).toContain(advice));
+      expect(rest).toHaveBeenCalledTimes(count);
+    }
     expect(files).toEqual([]);
   });
   it("no duplicate clicks: an ask in flight holds the item still — one ask, one file", async () => {
