@@ -1,10 +1,12 @@
-"""Export one saved board to a new local directory, outside either client's sandbox."""
+"""Render one saved board for a local directory or an in-memory download."""
 
 import argparse
+import io
 import json
 import re
 import sys
 import tempfile
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -74,8 +76,7 @@ def _board(report: reports.Report, mermaid: bool) -> _Document:
         raise ValueError("Missing or unreadable board")
     # Never export a source binding, a detached sidecar, or the initial version of an edited note.
     marked = any("pp_source" in b for b in blocks)
-    for block in blocks:
-        block.pop("pp_source", None)
+    blocks = [{k: v for k, v in block.items() if k != "pp_source"} for block in blocks]
     tables: list[str] = []
     token = export_tables.set(tables)
     try:
@@ -114,6 +115,27 @@ def _document(report: reports.Report, mermaid: bool) -> _Document:
         if not doc.image:
             doc.warnings.append("Visual omitted. Labels or marks may not fit. Read the full text below.")
     return doc
+
+
+MEMBER_BUDGET = 4 * 1024 * 1024
+ZIP_LIMIT = 1024 * 1024
+
+
+def archive(report: reports.Report) -> tuple[bytes, list[str]]:
+    """Package the exact report checked by the caller. Never reopen the store or walk a directory."""
+    doc = _document(report, mermaid=True)
+    markdown = doc.markdown()
+    if len(markdown) + len(doc.image or b"") > MEMBER_BUDGET:
+        raise store.BoardTooBig()
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as bundle:
+        # Fixed names and timestamps, independent of board content and the local filesystem.
+        bundle.writestr(zipfile.ZipInfo("report.md"), markdown, compress_type=zipfile.ZIP_DEFLATED)
+        if doc.image:
+            bundle.writestr(zipfile.ZipInfo("assets/graph.svg"), doc.image, compress_type=zipfile.ZIP_DEFLATED)
+    if output.tell() > ZIP_LIMIT:
+        raise store.BoardTooBig()
+    return output.getvalue(), doc.warnings
 
 
 def export(root: Path, board_id: str, destination: Path, *, mermaid: bool = True) -> list[str]:

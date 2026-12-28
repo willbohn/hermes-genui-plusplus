@@ -5,7 +5,7 @@ import plugin from "../desktop/plugin.js";
 
 it("claims the legacy blocks directive once and draws the referenced board", async () => {
   const register = vi.fn();
-  const rest = vi.fn(async (path) => path === "/blocks/a1b2c3d4"
+  const rest = vi.fn(async (path) => path === "/blocks/a1b2c3d4?portable=1"
     ? { blocks: [{ type: "heading", text: "Sample report" }] }
     : {});
   expect(plugin.id).toBe("hermes-genui");
@@ -14,5 +14,5 @@ it("claims the legacy blocks directive once and draws the referenced board", asy
   expect(claims.map((entry) => entry.data.name)).toEqual(["blocks"]);
   render(claims[0].data.render({ attrs: { id: "a1b2c3d4" }, sessionId: "sample", streaming: false }));
   expect(await screen.findByText("Sample report")).toBeTruthy();
-  expect(rest).toHaveBeenCalledWith("/blocks/a1b2c3d4", { sessionId: "sample" });
+  expect(rest).toHaveBeenCalledWith("/blocks/a1b2c3d4?portable=1", { sessionId: "sample" });
 });

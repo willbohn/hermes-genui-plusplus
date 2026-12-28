@@ -9,10 +9,13 @@ Hermes imports this file on its own (not as part of the plugin package), so core
 (it imports nothing from the package).
 """
 
+import base64
 import importlib.util
 import json
 import math
+import re
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -284,8 +287,19 @@ def _graph(root: Path | None, block_id: str, board: object) -> object | None:
     return reports.client_graph(root, block_id, board) if reports is not None else None
 
 
+def _portable_ref(root: Path, block_id: str, board: object) -> str | None:
+    """Identify the displayed snapshot, not a permission to access the store."""
+    if isinstance(board, dict) and "version" in board and store.version_of(board) is None:
+        return None
+    try:
+        data = json.dumps([str(root.resolve()), block_id, board], ensure_ascii=False, allow_nan=False)
+        return sha256(data.encode()).hexdigest()
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
 @router.get("/blocks/{block_id}")
-async def get_block(block_id: str, version: str | None = None):
+async def get_block(block_id: str, version: str | None = None, portable: str | None = None):
     root = store.find_root(block_id)
     board, served_version, error = _resolve_board(block_id, version, root)
     if error is not None:
@@ -296,6 +310,10 @@ async def get_block(block_id: str, version: str | None = None):
     # (core/readBlocks.ts) reads the words it knows, as it always did. With ?version=N it is that version's
     # envelope, the same board this answer describes.
     answer = {"blocks": store.blocks_of(board), "stored": _json_ready(board)}
+    if (portable == "1" and version is None and root is not None and root == store.default_root()
+            and not root.is_symlink() and not (root / f"{block_id}.json").is_symlink()):
+        if ref := _portable_ref(root, block_id, board):
+            answer["portable_ref"] = ref
     if version is None and (graph := _graph(root, block_id, board)) is not None:
         answer["pp_graph"] = graph
     if served_version is not None:  # living boards: which version this answer is
@@ -319,6 +337,36 @@ def _board_page_error(status: int, message: str) -> JSONResponse:
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                  "Referrer-Policy": "no-referrer"},
     )
+
+
+@router.get("/blocks/{block_id}/portable")
+def get_portable_report(block_id: str, request: Request) -> JSONResponse:
+    """Only the profile Hermes selected for this request. No native cross-store lookup or archive fallback."""
+    query = request.query_params
+    version = query.get("version", "")
+    ref = query.get("ref", "")
+    if (not re.fullmatch(store.ID_PATTERN, block_id) or not re.fullmatch(r"[1-9][0-9]{0,15}", version)
+            or not re.fullmatch(r"[0-9a-f]{64}", ref)
+            or any(k not in ("profile", "version", "ref") or len(query.getlist(k)) != 1 for k in query)):
+        return _board_page_error(400, "invalid report request")
+    portable = _pkg_module("core.portable")
+    if portable is None:
+        return _board_page_error(503, "report writer unavailable")
+    try:
+        root = store.default_root()
+        report = portable.reports.read(root, block_id, revision=1)
+        if report.board is None:
+            return _board_page_error(404, "board unavailable")
+        if (store.version_of(report.board) or 1) != int(version) or _portable_ref(root, block_id, report.board) != ref:
+            return _board_page_error(409, "reopen the current board")
+        raw, warnings = portable.archive(report)
+    except portable.store.BoardTooBig:
+        return _board_page_error(413, "report too large for download")
+    except (OSError, ValueError, TypeError, LookupError, AttributeError, RecursionError, portable.store.NoSuchBlock):
+        return _board_page_error(503, "report unavailable")
+    return JSONResponse({"zip": base64.b64encode(raw).decode("ascii"), "size": len(raw),
+                         "warnings": warnings, "version": int(version), "ref": ref},
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/blocks/{block_id}/page")

@@ -1,7 +1,7 @@
 // The export affordance, host chrome end to end (enhancement #6). Zero model round-trips, zero bytes over the
 // composer. PNG, CSV and JSON are fully LOCAL acts: the board's stored envelope arrived with the board itself
 // and has sat in this page's memory since (JSON is that envelope), and a table's CSV and a chart's PNG never
-// needed the door at all. Markdown is the one act that ASKS the door — exactly once, at the single text writer
+// needed the door at all. ZIP requests a verified portable report. Markdown asks the single text writer
 // (GET /blocks/{id}/markdown?version=N, host hooks/text_fallback.py), without chat preview limits. It is pinned
 // to the version the current drawing committed with: the file says the board ON SCREEN, never whatever the
 // address happens to be on at click time (round 4's binding); a drawing that names no version is refused.
@@ -28,6 +28,7 @@ import type { Block } from "../registry";
 import type { ChartSpec } from "../blocks/chart/chartData";
 import { chartFileBase, chartPng, fileBase, jsonFile, markdownFile, saveBlob, tableCsvBlob } from "../lib/export";
 import { BlockActions } from "./actions";
+import { parsePortableAnswer, portableFailure, portableWord } from "./portable";
 import { getSlotStatus, setSlotStatus, settleSlots, type SlotDraw } from "../core/slotDraw";
 
 /** One exportable block as the walk found it: its data, its drawn element, and where its corner sits (host px). */
@@ -105,9 +106,11 @@ function partialSnapshot(value: unknown): boolean {
 export function useExportChrome(args: {
   blocks: Block[]; stored: unknown; projectionOnly: boolean;
   boardId: string | undefined; drawnVersion: number | null;
+  /** Only the current drawing in its own profile carries this reference. */
+  portableRef?: string | null;
   getBoard: () => HTMLElement | null; getHost: () => HTMLElement | null;
 }): ExportChrome {
-  const { blocks, stored, boardId, drawnVersion, getBoard, getHost } = args;
+  const { blocks, stored, boardId, drawnVersion, portableRef, getBoard, getHost } = args;
   const actions = useContext(BlockActions);
   const [found, setFound] = useState<Candidate[]>([]);
   const foundRef = useRef<Candidate[]>([]);          // the last pairing, so a re-scan that changes nothing changes nothing
@@ -116,10 +119,24 @@ export function useExportChrome(args: {
   const [lit, setLit] = useState<number | null>(null);   // which corner the pointer asked to see
   const [said, setSaid] = useState<Candidate | null>(null); // which corner failed
   const [open, setOpen] = useState(false);
-  const menuEpoch = useRef(0);
   const [failed, setFailed] = useState<string | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const [pendingFormat, setPendingFormat] = useState<"Markdown" | "ZIP" | null>(null);
+  const [zipNote, setZipNote] = useState<string | null>(null);
+  const activeExport = useRef<symbol | null>(null);
+  // Invalidate before paint, even if the next chat has an identical board or a retry is already pending.
+  useLayoutEffect(() => {
+    setPendingFormat(null);
+    setZipNote(null);
+    setFailed(null);
+    return () => { activeExport.current = null; };
+  }, [open, boardId, drawnVersion, portableRef, actions.sessionScope, stored]);
+
+  function closeMenu() {
+    activeExport.current = null;
+    setOpen(false);
+  }
 
   /** Pair the drawn elements with the read blocks, together, depth first. The two trees are the same shape
    *  because both come from the same read list — what the reader CANNOT see (a collapsed accordion body, an
@@ -267,12 +284,12 @@ export function useExportChrome(args: {
     const away = (e: Event) => {
       const node = e.target as Node;
       if (menuRef.current?.contains(node) || menuButtonRef.current?.contains(node)) return;
-      setOpen(false);
+      closeMenu();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
-      setOpen(false);
+      closeMenu();
       menuButtonRef.current?.focus();  // the control gets its reader back, like every dialog here does
     };
     document.addEventListener("pointerdown", away, true);
@@ -340,51 +357,51 @@ export function useExportChrome(args: {
    *  selection whose load has not landed cannot answer the one merely clicked. A drawing that names no
    *  version is refused rather than guessed: nothing is ever written from a guess — no id, no door, no
    *  answer, no version on screen, and the word says so. */
-  async function runBoard(kind: "markdown" | "json"): Promise<void> {
+  async function runBoard(kind: "markdown" | "json" | "portable"): Promise<void> {
+    if (activeExport.current !== null) return;
     const base = `board-${boardId ?? "board"}`;
-    const epoch = menuEpoch.current;
-    const isCurrent = () => epoch === menuEpoch.current;
-    const done = () => {
-      if (!isCurrent()) return;  // a stale answer must not close a menu reopened while it waited
-      setFailed(null);
-      setOpen(false);
-      menuButtonRef.current?.focus();
-    };
-    const fail = (message = "Nothing was exported.") => {
-      if (isCurrent()) setFailed(message);
-    };
-    if (kind === "markdown") {
-      if (!boardId || !actions.rest || drawnVersion === null) {
-        fail();  // the screen's version is not identifiable: refuse, never guess
-        return;
-      }
-      try {
+    const request = Symbol();
+    const isCurrent = () => activeExport.current === request && menuRef.current !== null;
+    activeExport.current = request;
+    setFailed(null);
+    setZipNote(null);
+    try {
+      if (kind === "markdown") {
+        if (!boardId || !actions.rest || drawnVersion === null) return setFailed("Nothing was exported.");
+        setPendingFormat("Markdown");
         const answer = await actions.rest(`/blocks/${boardId}/markdown?version=${drawnVersion}`);
+        if (!isCurrent()) return;
         const text = (answer as { markdown?: unknown } | null)?.markdown;
-        if (typeof text !== "string") {
-          fail();  // an answer that does not carry the words writes no file
-          return;
-        }
+        if (typeof text !== "string") return setFailed("Nothing was exported.");
         if (!text.trim() || (answer && typeof answer === "object" && "error" in answer)) {
-          fail("Incomplete Markdown response. Nothing was exported.");
-          return;
+          return setFailed("Incomplete Markdown response. Nothing was exported.");
         }
         saveBlob(new Blob([markdownFile(text)], { type: "text/markdown;charset=utf-8" }), `${base}.md`);
-        done();
-      } catch {
-        fail();  // a door that answers "gone" writes no file
+      } else if (kind === "portable") {
+        if (!portable) return setFailed("Nothing was exported.");
+        const { rest, ref, version } = portable;
+        setPendingFormat("ZIP");
+        const answer = await rest(`/blocks/${boardId}/portable?version=${version}&ref=${ref}`);
+        if (!isCurrent()) return;
+        const parsed = parsePortableAnswer(answer, { ref, version });
+        if (!parsed.ok) {
+          return setFailed(parsed.code === "refused" ? portableFailure(answer) : portableWord(parsed.code));
+        }
+        saveBlob(new Blob([parsed.bytes], { type: "application/zip" }), `${base}-v${version}.zip`);
+        if (parsed.warnings.length) return setZipNote(parsed.warnings.join(" "));
+      } else {
+        if (stored == null) return setFailed("Nothing was exported.");
+        saveBlob(new Blob([jsonFile(stored)], { type: "application/json" }), `${base}.json`);
       }
-      return;
-    }
-    if (stored === null || stored === undefined) {
-      fail();
-      return;
-    }
-    try {
-      saveBlob(new Blob([jsonFile(stored)], { type: "application/json" }), `${base}.json`);
-      done();
-    } catch {
-      fail();
+      closeMenu();
+      menuButtonRef.current?.focus();
+    } catch (error) {
+      if (isCurrent()) setFailed(kind === "portable" ? portableFailure(error) : "Nothing was exported.");
+    } finally {
+      if (activeExport.current === request) {
+        activeExport.current = null;
+        setPendingFormat(null);
+      }
     }
   }
 
@@ -399,16 +416,20 @@ export function useExportChrome(args: {
     },
   };
 
+  const portable = portableRef && stored != null && !args.projectionOnly && boardId && drawnVersion !== null
+    && Number.isSafeInteger(drawnVersion) && drawnVersion > 0 && actions.rest && actions.sessionScope?.trim()
+    ? { rest: actions.rest, version: drawnVersion, ref: portableRef } : null;
+
   const menu = (
     <button ref={menuButtonRef} type="button" className="hb-export"
       aria-label="Export board" aria-haspopup="menu"
-      aria-expanded={open} onClick={() => { menuEpoch.current += 1; setOpen((o) => !o); setFailed(null); }}>
+      aria-expanded={open} onClick={() => { if (open) closeMenu(); else setOpen(true); }}>
       <IconDownload />
     </button>
   );
   const blurAway = (e: ReactFocusEvent<HTMLDivElement>): void => {
     const to = e.relatedTarget as Element | null;
-    if (!to || !(menuRef.current?.contains(to) || menuButtonRef.current?.contains(to))) setOpen(false);
+    if (!to || !(menuRef.current?.contains(to) || menuButtonRef.current?.contains(to))) closeMenu();
   };
   const version = drawnVersion === null ? "version unknown" : `v${drawnVersion}`;
   const csvScope = (block: Block) => block.type !== "table" ? undefined
@@ -418,12 +439,28 @@ export function useExportChrome(args: {
   const popover = open && (
     <div ref={menuRef} className="hb-export-menu" role="menu" aria-label="Export the whole board"
       onKeyDown={menuKeys} onBlur={blurAway}>
-      <button type="button" role="menuitem" onClick={() => void runBoard("markdown")}>Markdown</button>
-      <button type="button" role="menuitem" onClick={() => void runBoard("json")}>JSON</button>
-      <div className="hb-export-scope">Board {version} · {args.projectionOnly || stored == null || partialSnapshot(stored) || drawnVersion === null
+      <button type="button" role="menuitem" aria-disabled={!!pendingFormat} onClick={() => void runBoard("markdown")}>Markdown</button>
+      <button type="button" role="menuitem" aria-disabled={!!pendingFormat} onClick={() => void runBoard("json")}>JSON</button>
+      {portable && (
+        <button type="button" role="menuitem" className="hb-export-portable"
+          aria-disabled={!!pendingFormat} aria-busy={pendingFormat === "ZIP"}
+          onClick={() => void runBoard("portable")}>Portable report (.zip)</button>
+      )}
+      <div className="hb-export-scope">{portable ? "Markdown / JSON" : "Board"} {version} · {args.projectionOnly || stored == null || partialSnapshot(stored) || drawnVersion === null
         ? "Incomplete: snapshot only. Original unavailable here."
         : partialSnapshot(blocks) ? "Incomplete table. Check the saved JSON." : "All saved rows. Filters do not apply."}</div>
-      {failed && <div className="hb-export-scope">Check the saved version or try again.</div>}
+      {portable && (
+        <div className="hb-export-scope hb-export-portable-scope">
+          ZIP: exact saved data from this saved board, including hidden rows. No answers or history.
+        </div>
+      )}
+      {pendingFormat && <div className="hb-export-scope" role="status">Preparing {pendingFormat}…</div>}
+      {zipNote && (
+        <div className="hb-export-scope hb-export-portable-note" role="status" aria-live="polite">
+          Incomplete ZIP: {zipNote}
+        </div>
+      )}
+      {failed && !portable && <div className="hb-export-scope">Check the saved version or try again.</div>}
       {failed && <div className="hb-export-failed" role="status" aria-live="polite">{failed}</div>}
     </div>
   );

@@ -4,7 +4,18 @@ Copy the entire output directory. Open `report.md` as text or in a Markdown read
 `t2 must finish before b` identifies the loop even if the reader can't draw it. The last section contains
 the exact saved data as JSON. Check it before sharing, including fields that don't appear on screen.
 
-## Create a copy
+## Download from a chat
+
+Choose **Export board → Portable report (.zip)** on the inline board, then extract the whole archive.
+This action uses the [current board in the chat's profile](portable-zip.md), not a historical view.
+If the board changed, reopen it before trying again. The ordinary Markdown and JSON buttons still
+export snapshots. They don't include the separate graph source.
+
+If the menu warns that the ZIP is incomplete, read the warning at the top of `report.md`. For example,
+a graph whose saved text no longer matches its source exports the current text without a stale diagram.
+Use the command below if the ZIP exceeds 1 MiB or its files would exceed 4 MiB together.
+
+## Create a copy from the command line
 
 Run the command from the parent of a trusted checkout named `hermes-genui-plusplus`, using Python 3.11+
 with the plugin's dependencies. Supply the owning `blocks` directory, the eight-character board ID and a
