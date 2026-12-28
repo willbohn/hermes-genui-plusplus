@@ -1,17 +1,43 @@
 # Download one portable report
 
-**Proposal for Desktop and Webapp.** [Roadmap §3](https://github.com/willbohn/hermes-genui-plusplus/blob/aad88ec1b085bfa84ba4712d513e91b741656ff7/ROADMAP.md#3-keep-reports-useful-outside-hermes) calls for a report that still makes sense outside Hermes. The [local exporter](portable.md) already writes it. Add **Export board → Portable report (.zip)** beside Markdown and JSON so readers don't need a shell or a path to the store.
+**Export board → Portable report (.zip)** gives Desktop and Webapp readers the same files as
+`python -m hermes-genui-plusplus.core.portable` with default options. See the [offline guide](portable.md)
+and [roadmap §3](https://github.com/willbohn/hermes-genui-plusplus/blob/aad88ec1b085bfa84ba4712d513e91b741656ff7/ROADMAP.md#3-keep-reports-useful-outside-hermes).
 
 ## Which data travels
 
-On selection, use the board’s existing session-scoped plugin connection. The server reads only the effective profile’s current board and its verified graph source. Bind the request to the drawing with a server-generated reference covering the store, board ID and saved content, including the version. The reference checks freshness, not permission. Never accept a directory or switch stores to satisfy a request. Reject stale versions and archived views rather than substituting newer data. Ignore late replies after the view or menu changes.
+The host routes the chat's `sessionId` to its Hermes server and profile. The ordinary board load adds
+`?portable=1`. Only a current board in `store.default_root()` gets a `portable_ref`. The digest covers
+the resolved store, board ID and saved JSON, including any version. It's a freshness check, not permission.
+An explicit version request never gets a reference, even for today's version. Cross-profile fallback views,
+missing session IDs and older servers without references keep the other downloads.
 
-Use the same in-memory document as the command instead of rebuilding a report from visible elements. Python packages `report.md` and, when generated, `assets/graph.svg` under fixed names. Return the bounded ZIP as base64 over the SDK’s JSON channel. Save it through the existing browser download control. This costs one request on selection and no new runtime dependency, model call, photo fetch, persistent server copy or change to storage. The standalone page stays read-only.
+Selecting ZIP sends one `GET /blocks/{id}/portable?version=N&ref=...`. The server reads only the effective
+profile's current board, never a client path or another store. It checks the version (1 if unstamped)
+and reference on the same `Report` it packages. Later edits don't change those bytes. Source revision 1
+is independent of the board version. The [graph reader](graph.md) checks the original against the current
+board, including its saved binding. A detached or missing marked source leaves the current blocks only.
+
+The shared writer produces `report.md` with readable text, tables and exact JSON. Small dependency
+diagrams can use Mermaid. A generated image, if present, is always `assets/graph.svg`. No remote images,
+separate interaction state, history or server-side ZIP files. The standalone renderer gains no download control.
+
+The two files together may occupy up to 4 MiB before compression. The ZIP may occupy up to 1 MiB before
+base64 encoding. The SDK carries JSON with `ref`, `version`, `warnings`, `size` in bytes and `zip` in
+base64. These are application limits, not a guarantee that every host accepts the response.
 
 ## What readers see
 
-Explain that the ZIP can include hidden rows and exact data. Leave out separate answers, history and unrelated boards. For missing or detached graph data, keep the saved text, flag the incomplete copy in the menu and Markdown, and never attach an unverified original. Refuse failed or oversized responses without saving a file. Keep the existing snapshot downloads available.
+Opening the menu makes no export request. Selection keeps it open while the request runs. Ignore duplicate
+selections and discard late replies after dismissal, navigation or replacement of the drawing. A successful
+download closes the menu unless the writer returned warnings, such as an omitted image. Those appear in
+the open menu and the report. Saved data can include hidden rows and fields. Review it before sharing.
+
+Invalid requests (400), unreadable or missing boards (404), stale drawings (409), oversized reports (413),
+writer failures (503) and failed transfers save nothing. Retry from the current view or use the local command.
 
 ## Acceptance
 
-Download and open a real ZIP offline. Compare members with the command for Mermaid and SVG reports. Check the final long cell in a collapsed table, missing sources, profile and revision changes, keyboard use, cancellation and retry. Verify that opening the menu alone makes no export request. Removing the control and route needs no migration.
+The API tests compare archive members with the command's writer. The Chromium test drives the shipped
+plugin through a test SDK and inspects the downloaded archive, including a collapsed table's final long cell.
+This doesn't test an installed host's download policy. Removing the control and route needs no migration.

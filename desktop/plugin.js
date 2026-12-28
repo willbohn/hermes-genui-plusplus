@@ -14678,6 +14678,79 @@ function LivePointer({ id, address }) {
 
 // src/host/ExportChrome.tsx
 import { useContext as useContext45, useEffect as useEffect14, useLayoutEffect as useLayoutEffect13, useRef as useRef27, useState as useState40 } from "react";
+
+// src/host/portable.ts
+var PORTABLE_REF = /^[0-9a-f]{64}$/;
+var PORTABLE_MAX_BYTES = 1048576;
+var LOCAL_MAGIC = [80, 75, 3, 4];
+var EOCD_MAGIC = [80, 75, 5, 6];
+var EOCD_LEN = 22;
+var EOCD_WINDOW = EOCD_LEN + 65535;
+function readPortableRef(value) {
+  return typeof value === "string" && PORTABLE_REF.test(value) ? value : null;
+}
+var BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+var B64_MAX = 4 * Math.ceil(PORTABLE_MAX_BYTES / 3);
+function parsePortableAnswer(answer, expect) {
+  if (answer === null || typeof answer !== "object" || Array.isArray(answer)) return { ok: false, code: "shape" };
+  if ("error" in answer) return { ok: false, code: "refused" };
+  const said = answer;
+  if (typeof said.ref !== "string" || said.ref !== expect.ref) return { ok: false, code: "ref" };
+  if (typeof said.version !== "number" || !Number.isInteger(said.version) || said.version !== expect.version) {
+    return { ok: false, code: "version" };
+  }
+  if (!Array.isArray(said.warnings) || said.warnings.some((w) => typeof w !== "string")) {
+    return { ok: false, code: "shape" };
+  }
+  const zip = said.zip;
+  if (typeof zip !== "string" || !zip.length || zip.length % 4 !== 0) {
+    return { ok: false, code: "zip" };
+  }
+  const size = said.size;
+  if (typeof size !== "number" || !Number.isInteger(size) || size <= 0) return { ok: false, code: "size" };
+  if (size > PORTABLE_MAX_BYTES || zip.length > B64_MAX) return { ok: false, code: "oversize" };
+  if (!BASE64.test(zip)) return { ok: false, code: "zip" };
+  const padding = zip.endsWith("==") ? 2 : zip.endsWith("=") ? 1 : 0;
+  if (zip.length / 4 * 3 - padding !== size) return { ok: false, code: "size" };
+  let binary2;
+  try {
+    binary2 = atob(zip);
+  } catch {
+    return { ok: false, code: "zip" };
+  }
+  if (binary2.length !== size) return { ok: false, code: "size" };
+  const bytes = new Uint8Array(binary2.length);
+  for (let i = 0; i < binary2.length; i++) bytes[i] = binary2.charCodeAt(i);
+  if (bytes.length < LOCAL_MAGIC.length || LOCAL_MAGIC.some((b, i) => bytes[i] !== b)) {
+    return { ok: false, code: "magic" };
+  }
+  const end = bytes.length;
+  const from = Math.max(0, end - EOCD_WINDOW);
+  for (let i = end - EOCD_LEN; i >= from; i--) {
+    if (EOCD_MAGIC.every((b, k) => bytes[i + k] === b)) {
+      const commentLen = bytes[i + 20] | bytes[i + 21] << 8;
+      return i + EOCD_LEN + commentLen === end ? { ok: true, bytes, warnings: said.warnings } : { ok: false, code: "eocd" };
+    }
+  }
+  return { ok: false, code: "eocd" };
+}
+var PORTABLE_WORDS = {
+  refused: "The report was refused. Nothing was saved \u2014 try again.",
+  shape: "The report did not arrive whole. Nothing was saved \u2014 try again.",
+  ref: "The report does not match this drawing. Nothing was saved \u2014 try again.",
+  version: "The report is for another version. Nothing was saved \u2014 try again.",
+  zip: "The report did not arrive whole. Nothing was saved \u2014 try again.",
+  size: "The report did not arrive whole. Nothing was saved \u2014 try again.",
+  oversize: "The report is over the 1 MiB limit. Nothing was saved.",
+  magic: "The file is not a ZIP archive. Nothing was saved \u2014 try again.",
+  eocd: "The ZIP archive arrived truncated. Nothing was saved \u2014 try again."
+};
+function portableWord(code) {
+  return PORTABLE_WORDS[code];
+}
+var PORTABLE_FETCH_WORD = "The report could not be fetched. Nothing was saved \u2014 try again.";
+
+// src/host/ExportChrome.tsx
 import { Fragment as Fragment36, jsx as jsx93, jsxs as jsxs83 } from "react/jsx-runtime";
 var CONTAINER = ["row", "section", "grid", "columns", "tabs"];
 var EXPORT_BTN = 26;
@@ -14706,7 +14779,7 @@ function partialSnapshot(value) {
   return Object.values(value).some(partialSnapshot);
 }
 function useExportChrome(args) {
-  const { blocks, stored: stored3, boardId: boardId2, drawnVersion, getBoard, getHost } = args;
+  const { blocks, stored: stored3, boardId: boardId2, drawnVersion, portableRef, getBoard, getHost } = args;
   const actions = useContext45(BlockActions);
   const [found, setFound] = useState40([]);
   const foundRef = useRef27([]);
@@ -14719,6 +14792,21 @@ function useExportChrome(args) {
   const [failed, setFailed] = useState40(null);
   const menuButtonRef = useRef27(null);
   const menuRef = useRef27(null);
+  const [zipBusy, setZipBusy] = useState40(false);
+  const [zipNote, setZipNote] = useState40(null);
+  const activeZip = useRef27(null);
+  useLayoutEffect13(() => {
+    setZipBusy(false);
+    setZipNote(null);
+    setFailed(null);
+    return () => {
+      activeZip.current = null;
+    };
+  }, [open, boardId2, drawnVersion, portableRef, actions.sessionScope, stored3]);
+  function closeMenu() {
+    activeZip.current = null;
+    setOpen(false);
+  }
   function scan() {
     const board = getBoard();
     const host2 = getHost();
@@ -14828,12 +14916,12 @@ function useExportChrome(args) {
     const away = (e) => {
       const node = e.target;
       if (menuRef.current?.contains(node) || menuButtonRef.current?.contains(node)) return;
-      setOpen(false);
+      closeMenu();
     };
     const onKey = (e) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
-      setOpen(false);
+      closeMenu();
       menuButtonRef.current?.focus();
     };
     document.addEventListener("pointerdown", away, true);
@@ -14882,13 +14970,14 @@ function useExportChrome(args) {
     }
   }
   async function runBoard(kind) {
+    if (activeZip.current !== null) return;
     const base = `board-${boardId2 ?? "board"}`;
     const epoch = menuEpoch.current;
     const isCurrent = () => epoch === menuEpoch.current;
     const done = () => {
       if (!isCurrent()) return;
       setFailed(null);
-      setOpen(false);
+      closeMenu();
       menuButtonRef.current?.focus();
     };
     const fail2 = (message = "Nothing was exported.") => {
@@ -14917,6 +15006,35 @@ function useExportChrome(args) {
       }
       return;
     }
+    if (kind === "portable") {
+      if (!portable) return;
+      const { rest, ref, version: version3 } = portable;
+      const request = /* @__PURE__ */ Symbol();
+      activeZip.current = request;
+      setZipBusy(true);
+      setFailed(null);
+      setZipNote(null);
+      try {
+        const answer = await rest(`/blocks/${boardId2}/portable?version=${version3}&ref=${ref}`);
+        if (activeZip.current !== request || !menuRef.current) return;
+        const parsed = parsePortableAnswer(answer, { ref, version: version3 });
+        if (!parsed.ok) {
+          fail2(portableWord(parsed.code));
+          return;
+        }
+        saveBlob(new Blob([parsed.bytes], { type: "application/zip" }), `${base}-v${version3}.zip`);
+        if (parsed.warnings.length) setZipNote(parsed.warnings.join(" "));
+        else done();
+      } catch {
+        if (activeZip.current === request) fail2(PORTABLE_FETCH_WORD);
+      } finally {
+        if (activeZip.current === request) {
+          activeZip.current = null;
+          setZipBusy(false);
+        }
+      }
+      return;
+    }
     if (stored3 === null || stored3 === void 0) {
       fail2();
       return;
@@ -14938,6 +15056,7 @@ function useExportChrome(args) {
       setLit(null);
     }
   };
+  const portable = portableRef && stored3 != null && !args.projectionOnly && boardId2 && drawnVersion !== null && Number.isSafeInteger(drawnVersion) && drawnVersion > 0 && actions.rest && actions.sessionScope?.trim() ? { rest: actions.rest, version: drawnVersion, ref: portableRef } : null;
   const menu = /* @__PURE__ */ jsx93(
     "button",
     {
@@ -14949,15 +15068,15 @@ function useExportChrome(args) {
       "aria-expanded": open,
       onClick: () => {
         menuEpoch.current += 1;
-        setOpen((o) => !o);
-        setFailed(null);
+        if (open) closeMenu();
+        else setOpen(true);
       },
       children: /* @__PURE__ */ jsx93(IconDownload, {})
     }
   );
   const blurAway = (e) => {
     const to = e.relatedTarget;
-    if (!to || !(menuRef.current?.contains(to) || menuButtonRef.current?.contains(to))) setOpen(false);
+    if (!to || !(menuRef.current?.contains(to) || menuButtonRef.current?.contains(to))) closeMenu();
   };
   const version2 = drawnVersion === null ? "version unknown" : `v${drawnVersion}`;
   const csvScope = (block) => block.type !== "table" ? void 0 : block.incomplete || !block.rows.length ? `Incomplete CSV \xB7 ${version2}` : args.projectionOnly ? `CSV \xB7 Snapshot only \xB7 ${version2}` : `CSV \xB7 All ${block.rows.length} rows \xB7 ${version2}`;
@@ -14971,13 +15090,32 @@ function useExportChrome(args) {
       onKeyDown: menuKeys,
       onBlur: blurAway,
       children: [
-        /* @__PURE__ */ jsx93("button", { type: "button", role: "menuitem", onClick: () => void runBoard("markdown"), children: "Markdown" }),
-        /* @__PURE__ */ jsx93("button", { type: "button", role: "menuitem", onClick: () => void runBoard("json"), children: "JSON" }),
+        /* @__PURE__ */ jsx93("button", { type: "button", role: "menuitem", "aria-disabled": zipBusy, onClick: () => void runBoard("markdown"), children: "Markdown" }),
+        /* @__PURE__ */ jsx93("button", { type: "button", role: "menuitem", "aria-disabled": zipBusy, onClick: () => void runBoard("json"), children: "JSON" }),
+        portable && /* @__PURE__ */ jsx93(
+          "button",
+          {
+            type: "button",
+            role: "menuitem",
+            className: "hb-export-portable",
+            "aria-disabled": zipBusy,
+            "aria-busy": zipBusy,
+            onClick: () => void runBoard("portable"),
+            children: "Portable report (.zip)"
+          }
+        ),
         /* @__PURE__ */ jsxs83("div", { className: "hb-export-scope", children: [
-          "Board ",
+          portable ? "Markdown / JSON" : "Board",
+          " ",
           version2,
           " \xB7 ",
           args.projectionOnly || stored3 == null || partialSnapshot(stored3) || drawnVersion === null ? "Incomplete: snapshot only. Original unavailable here." : partialSnapshot(blocks) ? "Incomplete table. Check the saved JSON." : "All saved rows. Filters do not apply."
+        ] }),
+        portable && /* @__PURE__ */ jsx93("div", { className: "hb-export-scope hb-export-portable-scope", children: "ZIP: exact saved data from this saved board, including hidden rows. No answers or history." }),
+        zipBusy && /* @__PURE__ */ jsx93("div", { className: "hb-export-scope", role: "status", children: "Preparing ZIP\u2026" }),
+        zipNote && /* @__PURE__ */ jsxs83("div", { className: "hb-export-scope hb-export-portable-note", role: "status", "aria-live": "polite", children: [
+          "Incomplete ZIP: ",
+          zipNote
         ] }),
         failed && /* @__PURE__ */ jsx93("div", { className: "hb-export-scope", children: "Check the saved version or try again." }),
         failed && /* @__PURE__ */ jsx93("div", { className: "hb-export-failed", role: "status", "aria-live": "polite", children: failed })
@@ -15048,6 +15186,12 @@ function committedVersion(data, said, viewing) {
   if (viewing !== null) return viewing;
   const envelope = typeof data === "object" && data !== null && !Array.isArray(data) && Array.isArray(data.blocks) && typeof data.type !== "string";
   return envelope ? 1 : null;
+}
+function committedRef(data, viewing) {
+  if (viewing !== null) return void 0;
+  return readPortableRef(
+    typeof data === "object" && data !== null && !Array.isArray(data) ? data.portable_ref : void 0
+  ) ?? void 0;
 }
 var NO_BLOCKS = [];
 function BlockTag({ id, streaming, load }) {
@@ -15133,6 +15277,7 @@ function BlockTag({ id, streaming, load }) {
             stored: envelope,
             projectionOnly: !isEnvelopeCarrying(data),
             version: committedVersion(data, boardVersion, viewing),
+            portableRef: committedRef(data, viewing),
             align: boardAlign,
             textAlign: boardTextAlign,
             followUps: boardFollowUps
@@ -15219,6 +15364,7 @@ function BlockTag({ id, streaming, load }) {
     projectionOnly: state2.kind !== "drawn" || state2.projectionOnly,
     boardId: id,
     drawnVersion: state2.kind === "drawn" ? state2.version : null,
+    portableRef: state2.kind === "drawn" ? state2.portableRef : void 0,
     getBoard: () => tagRef.current?.querySelector(".hb-blocks") ?? null,
     getHost: () => tagRef.current
   });
@@ -15422,11 +15568,12 @@ function registerBlocksTag(ctx, { area, sendIn, fillIn: fillIn2 }) {
       name: "blocks",
       render: ({ attrs, sessionId, streaming }) => {
         const rest = restIn(sessionId);
+        const load = (blockId) => rest(typeof sessionId === "string" && sessionId.trim() ? `/blocks/${blockId}?portable=1` : `/blocks/${blockId}`);
         return /* @__PURE__ */ jsx96(
           SpokenActions,
           {
             value: { send: sendIn(sessionId), fill: fillIn2(sessionId), rest, blockId: attrs?.id, sessionScope: sessionId },
-            children: /* @__PURE__ */ jsx96(BlockTag, { id: attrs?.id, streaming: Boolean(streaming), load: (blockId) => rest(`/blocks/${blockId}`) })
+            children: /* @__PURE__ */ jsx96(BlockTag, { id: attrs?.id, streaming: Boolean(streaming), load })
           }
         );
       }

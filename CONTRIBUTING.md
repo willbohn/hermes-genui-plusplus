@@ -22,8 +22,9 @@ prompt overhead.
 
 Before implementing new blocks, storage changes or other substantial features, open a **design PR against `dev`**
 with a short Markdown proposal, or use a fork issue if Issues is enabled. Both Issues and Discussions are currently
-disabled. Link existing decisions rather than reopening settled questions. For roadmap work, reference the relevant
-section and discuss any unresolved design choices here, not upstream.
+disabled. Start with a draft PR and keep the implementation on that PR. Record the decision before adding code.
+Link existing decisions rather than reopening settled questions. For roadmap work, reference the relevant section
+and discuss unresolved design choices here, not upstream. A routine fix needs only the fix PR.
 
 - For a block, show the user question, why a recipe won't do, minimal JSON, the text equivalent and prompt cost.
 - For storage, specify what persists, profile boundaries, concurrent edits, migration and recovery. Show how an
@@ -249,13 +250,23 @@ or a catalog submission.
   Read keys through Hermes, not files or environment variables. Document new data access, network calls,
   storage and prompt text in the README privacy section.
 - Address feedback on the same PR. Get independent review of scope, evidence and unresolved feedback. Only the
-  maintainer or an authorized reviewer may squash merge the reviewed, passing head into `dev`.
-  A merge does not install or release the plugin.
+  maintainer or an authorized reviewer may squash merge the reviewed, passing head into `dev`. If the head
+  changes, review the difference and check CI on the new head. Confirm the merged tree matches the reviewed
+  tree and check the push run on `dev`. A merge does not install or release the plugin.
 
 ## Releases
 
 Releases require a separate maintainer decision. Verify the roadmap criteria, including rollback, on the same
 candidate. Prepare the version in `plugin.yaml`, matching manifest tests and [changelog](CHANGELOG.md) on `dev`.
 Follow [SemVer](https://semver.org), rerun the checks and run `hermes plugins validate .` in isolation.
-Only a release PR goes from `dev` to `main`. Tag the verified release commit and publish the exact SHA and
-limitations on this fork. No automatic deployment, upstream PR or Hermes catalog update is part of this process.
+
+Before release, [install the exact pin](README.md#-install) in a disposable profile with synthetic data.
+The [archive probe](tests/isolated-install.md) checks discovery, not the installer. In both Desktop and Webapp,
+download a portable ZIP, extract it offline and check the data and diagram. Rehearse rollback, a legacy edit
+and reinstall. Check the edit and original report separately. Record the host versions and tested commit.
+If the release tree changes, repeat the affected checks before tagging it.
+
+Only a release PR goes from `dev` to `main`. Tag the verified release commit and publish its exact SHA and
+limitations on this fork. Updating an existing installation is a separate decision. Back up the profile's
+plugin data and record the previous working pin first. No automatic deployment, upstream PR or Hermes catalog
+update is part of this process.

@@ -307,7 +307,8 @@ Say *"refresh it every morning at 8"*.
 | 🧠 **Explainers** | flow diagrams whose boxes show what's inside them as you step through, simulations you play over time (with sliders), and stacks you can turn in 3D |
 | 🧩 **Layout** | columns, grids, tabs, foldable sections, rows, headings, callouts, sources |
 
-Every board can open **full screen** and **export** its charts (PNG), tables (CSV) or the whole board (Markdown).
+In Desktop and the Webapp, use **Export board** for Markdown, JSON or a [portable ZIP](#take-a-report-offline).
+Individual charts and tables have PNG and CSV controls.
 
 **Long table cells (unreleased).** Open a collapsed section to see all rows. In a paged table, choose **Show all**
 to see all rows that match the current filter. Use **Expand** to read past the ellipsis or **Copy** to copy the
@@ -461,9 +462,12 @@ flowchart LR
 
 ### Take a report offline
 
-Use the [local report command](core/portable.md) to save a board as `report.md` with its generated images.
-Copy the whole directory. The finding, caveats, tables and exact data stay in the Markdown even if the reader
-blocks images or can't draw Mermaid. This is separate from Desktop's Markdown download.
+On the current board in a chat, choose **Export board → Portable report (.zip)**. Extract the whole ZIP
+and open `report.md`. Keep `assets` beside it if present. The report includes text and exact data even
+when your reader can't draw the diagram. Check the file for warnings and hidden rows before sharing it.
+
+If you see only Markdown and JSON, open the current board in its own profile with a compatible host.
+For larger reports or a choice of diagram format, use the [local report command](core/portable.md).
 
 ### Standalone board pages for compatible hosts
 
@@ -516,9 +520,11 @@ The plugin’s User-Agent for market, weather and photo requests includes its ID
 | Long table cells | **Copy** writes the entire saved cell text, including the part beyond the preview, to your clipboard. It never reads the clipboard. **Send** on an interactive table can now include that additional text for selected rows. |
 | Standalone host actions | The compatible host forwards authorized chat actions to the owning conversation and whole-state saves to the owning board. Existing chat/model privacy rules still apply. |
 
-**Portable reports** read one current board and check its local graph source. The command writes to a new
-directory you choose. Nothing is uploaded. Check the whole report before sharing, including closed sections,
-URLs and the exact data at the end. It doesn't copy saved answers, history or remote images.
+**Portable reports** read one current board and check its local graph source. Selecting ZIP requests the
+report once from the chat's Hermes server, which may be remote. The server builds it in memory and sends
+it to your client. The local command writes a new directory instead. Neither calls a model nor fetches
+remote images. Check closed sections, URLs and the exact data before sharing. Separate saved answers,
+checklist ticks and version history aren't included.
 
 **What stays local**, in your profile under `plugin-data/hermes-genui/`:
 - **Boards** are saved as JSON, with checklist ticks next to them.

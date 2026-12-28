@@ -7,6 +7,8 @@ refer to [upstream Hermes GenUI](https://github.com/sagarmainkar/hermes-genui).
 
 ### Added
 
+- [Portable report (.zip)](core/portable.md) in Desktop and the Webapp. Download the current board's
+  Markdown, exact data and any local diagram together. Incomplete copies carry a warning.
 - [Uncertainty bands](core/graph.md#decide-whether-to-keep-frost-protection-on) show the reported range
   around each estimate. Missing observations stay blank, and text readers get the bounds and units.
 - [Isolated build and installation checks](tests/isolated-install.md) for both renderers, plugin discovery and legacy calls.

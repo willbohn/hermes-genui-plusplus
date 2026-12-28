@@ -47,11 +47,16 @@ export function registerBlocksTag(ctx: TagCtx, { area, sendIn, fillIn }: Deps): 
       name: "blocks",
       render: ({ attrs, sessionId, streaming }) => {
         const rest = restIn(sessionId);
+        // The current board's own load asks for a portable binding on a scoped chat (?portable=1 — the
+        // server answers the same envelope with a top-level portable_ref; an older server ignores the
+        // query). No extra request: this IS the load, session routing included (core/portable-zip.md).
+        const load = (blockId: string) =>
+          rest(typeof sessionId === "string" && sessionId.trim() ? `/blocks/${blockId}?portable=1` : `/blocks/${blockId}`);
         return (
           <SpokenActions
             value={{ send: sendIn(sessionId), fill: fillIn(sessionId), rest, blockId: attrs?.id, sessionScope: sessionId }}
           >
-            <BlockTag id={attrs?.id} streaming={Boolean(streaming)} load={(blockId) => rest(`/blocks/${blockId}`)} />
+            <BlockTag id={attrs?.id} streaming={Boolean(streaming)} load={load} />
           </SpokenActions>
         );
       },

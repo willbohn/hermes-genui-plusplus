@@ -1,7 +1,9 @@
 """Feed the same valid and damaged sources through the native and standalone board routes."""
 
 import importlib
+import io
 import json
+import zipfile
 from hashlib import sha256
 from pathlib import Path
 
@@ -9,7 +11,8 @@ import pytest
 from conftest import ROOT, load_plugin_package
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from test_export_chrome import CDP, CHROME, wait_js
+from test_export_chrome import CDP, CHROME, wait_file, wait_js
+from test_standalone_accessibility import native_bundle
 from test_standalone_accessibility import renderer as renderer
 from test_standalone_browser import run_responsive_probe
 from test_standalone_navigation import policy_meta, restricted_policy
@@ -18,6 +21,68 @@ load_plugin_package()
 reports = importlib.import_module("hermes_genui.core.dependency_report")
 cases = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())
 GRAPH_WARNING = "**Incomplete report: saved fallback only. The original graph is not included.**"
+
+
+@pytest.mark.parametrize("case", ["sankey", "closed"])
+def test_native_portable_download(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    """Bridge real route answers through the test SDK, then read the shipped plugin's browser download."""
+    renderer = native_bundle()
+    api = importlib.import_module("hermes_genui.dashboard.plugin_api")
+    root = tmp_path / "blocks"
+    monkeypatch.setattr(api.store, "default_root", lambda: root)
+    monkeypatch.setattr(api.store, "profile_stores", lambda: [])
+    last = "日" * 510 + " FINAL QUALIFICATION"
+    if case == "closed":
+        table = {"type": "table", "columns": ["Record", "Notes"],
+                 "rows": [[str(i), "ok"] for i in range(1, 30)] + [["30", last]]}
+        key = api.store.save([{"type": "section", "title": "Results", "collapsed": True,
+                               "children": [table]}], root=root)
+    else:
+        key = reports.publish(root, cases[case])
+    app = FastAPI()
+    app.include_router(api.router)
+    load = f"/blocks/{key}?portable=1"
+    with TestClient(app) as http:
+        board = http.get(load).json()
+        download = f"/blocks/{key}/portable?version=1&ref={board['portable_ref']}"
+        routes = {load: board, download: http.get(download).json()}
+    script = (f'window.reportId="{key}";window.reportRequests=[];window.reportRoutes='
+              + json.dumps(routes).replace("<", "\\u003c") + ";" + renderer)
+    page = tmp_path / "probe.html"
+    page.write_text('<!doctype html><meta charset="utf-8">' + policy_meta(restricted_policy(script))
+                    + '<div id="hb-standalone-root"></div><output hidden id="probe-result">{}</output>'
+                    + f'<script>{script}</script>', encoding="utf-8")
+
+    def verify(cdp: CDP) -> None:
+        cdp.call("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(tmp_path))
+        cdp.call("Emulation.setDeviceMetricsOverride", width=375, height=812, deviceScaleFactor=1, mobile=False)
+        wait_js(cdp, "!!document.querySelector('.hb-export')")
+        assert cdp.js("innerWidth === 375 && innerHeight === 812")
+        if case == "closed":
+            assert cdp.js("document.querySelector('.hb-section-toggle')?.ariaExpanded") == "false"
+            assert not cdp.js("!!document.querySelector('.hb-section-body')")
+        cdp.key("Tab", "Tab", 9)
+        cdp.key("Tab", "Tab", 9)
+        assert cdp.js("document.activeElement.matches('.hb-export')")
+        cdp.key(" ", "Space", 32)
+        wait_js(cdp, "document.activeElement.getAttribute('role') === 'menuitem'")
+        cdp.key("End", "End", 35)
+        assert "Portable report (.zip)" in cdp.js("document.activeElement.textContent")
+        assert cdp.js("document.documentElement.scrollWidth <= innerWidth + 1")
+        assert cdp.js("window.reportRequests") == [load]
+        cdp.key(" ", "Space", 32)
+        raw = wait_file(tmp_path, f"board-{key}-v1.zip")
+        assert cdp.js("window.reportRequests") == [load, download]
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            assert archive.testzip() is None
+            text = archive.read("report.md").decode()
+            if case == "closed":
+                assert archive.namelist() == ["report.md"] and f"| 30 | {last} |" in text
+            else:
+                assert "(assets/graph.svg)" in text and b"A to wash: 35 L" in archive.read("assets/graph.svg")
+                assert json.loads(text.split("~~~json\n")[1].split("\n~~~")[0]) == cases[case]
+
+    run_responsive_probe(str(CHROME), page, tmp_path, after_probe=verify)
 
 
 @pytest.mark.parametrize("case", ["valid", "malformed", "unknown"])

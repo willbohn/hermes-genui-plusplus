@@ -1,5 +1,8 @@
+import base64
 import importlib.util
+import io
 import json
+import zipfile
 from collections import Counter
 from pathlib import Path
 from types import ModuleType
@@ -140,6 +143,115 @@ def own(tmp_path, monkeypatch):
     app = FastAPI()
     app.include_router(api.router)
     return TestClient(app), api, blocks
+
+
+@pytest.mark.parametrize("case", ["valid", "sankey"])
+def test_portable_zip_matches_local_report(own, tmp_path: Path, case: str) -> None:
+    http, api, root = own
+    portable = api._pkg_module("core.portable")
+    graph = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())[case]
+    key = portable.reports.publish(root, graph)
+    api.store.save_state(key, {"answer": "not in the download"}, root)
+    url = f"/blocks/{key}"
+    ref = http.get(url + "?portable=1").json()["portable_ref"]
+    assert "portable_ref" not in http.get(url + "?portable=1&version=1").json()
+    response = http.get(url + f"/portable?version=1&ref={ref}")
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    body = response.json()
+    assert body["ref"] == ref and body["version"] == 1 and not body["warnings"]
+    raw = base64.b64decode(body["zip"], validate=True)
+    assert len(raw) == body["size"]
+    folder = tmp_path / "local"
+    assert not portable.export(root, key, folder)
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        names = ["report.md"] if case == "valid" else ["report.md", "assets/graph.svg"]
+        assert archive.namelist() == names
+        for name in names:
+            assert archive.read(name) == (folder / name).read_bytes()
+        assert b"not in the download" not in archive.read("report.md")
+
+    (tmp_path / "plusplus" / key / "1.json").unlink()
+    incomplete = http.get(url + f"/portable?version=1&ref={ref}").json()
+    assert incomplete["warnings"]
+    with zipfile.ZipFile(io.BytesIO(base64.b64decode(incomplete["zip"]))) as archive:
+        assert archive.namelist() == ["report.md"]
+        text = archive.read("report.md")
+        assert b"Degraded export" in text and b"pp_source" not in text and b"~~~mermaid" not in text
+
+
+def test_portable_zip_only_uses_the_drawn_board_in_the_effective_profile(own, tmp_path, monkeypatch):
+    http, api, root = own
+    board = [{"type": "text", "text": "First"}]
+    key = api.store.save(board, root=root)
+    url = f"/blocks/{key}"
+    ref = http.get(url + "?portable=1").json()["portable_ref"]
+    request = url + f"/portable?version=1&ref={ref}"
+    assert http.get(request + "&version=1").status_code == 400
+    assert http.get(url + "/portable?version=1").status_code == 400
+    assert http.get(url + f"/portable?version=2&ref={ref}").status_code == 409
+    other = tmp_path / "other" / "blocks"
+    other.mkdir(parents=True)
+    monkeypatch.setattr(api.store, "profile_stores", lambda: [root])
+    monkeypatch.setattr(api.store, "default_root", lambda: other)
+    assert "portable_ref" not in http.get(url + "?portable=1").json()
+    assert http.get(request).status_code == 404
+    path = other / f"{key}.json"
+    path.write_text(json.dumps(board))
+    assert http.get(request).status_code == 409
+    monkeypatch.setattr(api.store, "default_root", lambda: root)
+    (root / path.name).write_text(json.dumps([{"type": "text", "text": "Same version, new words"}]))
+    assert http.get(request).status_code == 409
+    api.store.update(key, board, root=root)
+    assert http.get(request).status_code == 409
+    live = http.get(url + "?portable=1").json()
+    assert http.get(url + f"/portable?version=2&ref={live['portable_ref']}").status_code == 200
+
+
+def test_portable_detached_graph_keeps_only_the_current_edit(own):
+    http, api, root = own
+    portable = api._pkg_module("core.portable")
+    graph = json.loads((ROOT / "tests/fixtures/graphs.json").read_bytes())["sankey"]
+    key = portable.reports.publish(root, graph)
+    edited = [{"type": "text", "text": "Updated note only"}]
+    api.store.update(key, edited, root=root)
+    url = f"/blocks/{key}"
+    ref = http.get(url + "?portable=1").json()["portable_ref"]
+    body = http.get(url + f"/portable?version=2&ref={ref}").json()
+    assert body["warnings"]
+    with zipfile.ZipFile(io.BytesIO(base64.b64decode(body["zip"]))) as archive:
+        assert archive.namelist() == ["report.md"]
+        text = archive.read("report.md").decode()
+        assert body["warnings"][0] in text and graph["finding"] not in text
+        assert json.loads(text.split("~~~json\n")[1].split("\n~~~")[0]) == edited
+
+
+def test_portable_size_limits_and_change_during_packaging(own, monkeypatch):
+    http, api, root = own
+    portable = api._pkg_module("core.portable")
+    key = api.store.save([{"type": "text", "text": "First" * 1000}], root=root)
+    url = f"/blocks/{key}"
+    ref = http.get(url + "?portable=1").json()["portable_ref"]
+    request = url + f"/portable?version=1&ref={ref}"
+    raw = base64.b64decode(http.get(request).json()["zip"])
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        size = archive.getinfo("report.md").file_size
+    assert size > len(raw)
+    for setting, limit in (("MEMBER_BUDGET", size), ("ZIP_LIMIT", len(raw))):
+        monkeypatch.setattr(portable, setting, limit - 1)
+        refused = http.get(request)
+        assert refused.status_code == 413 and "zip" not in refused.json()
+        monkeypatch.setattr(portable, setting, limit)
+        assert base64.b64decode(http.get(request).json()["zip"]) == raw
+
+    package = portable.archive
+
+    def advance(report):
+        api.store.update(key, [{"type": "text", "text": "Later"}], root=root)
+        return package(report)
+
+    monkeypatch.setattr(portable, "archive", advance)
+    assert base64.b64decode(http.get(request).json()["zip"]) == raw
+    assert http.get(request).status_code == 409
 
 
 def _set_up(api, tmp_path):

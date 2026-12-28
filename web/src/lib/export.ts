@@ -1,8 +1,5 @@
-// The host's export acts — the whole of enhancement #6, in browser primitives only: NO new dependency, NO model
-// round-trip, and NO network at the moment of export except the board's one Markdown ask (GET /blocks/<id>/
-// markdown — the host's ONE text writer, without chat preview limits, so there is no
-// second serializer to keep in step). A board's stored envelope already sits in the page's memory (it is what
-// the board was drawn from), and a table's CSV and a chart's PNG never left the browser.
+// Browser download primitives. Only Markdown and portable ZIP ask the plugin server for their bytes.
+// JSON, CSV and PNG use the board already in memory. No export calls a model.
 //  · csvBlob: the table's own data, RFC 4180, with a UTF-8 BOM so Excel reads it like the viewer does. Text
 //    that a spreadsheet could ACT on (a cell leading with = + - @, a tab or a CR) is neutralized with a
 //    leading apostrophe, including signed numbers.

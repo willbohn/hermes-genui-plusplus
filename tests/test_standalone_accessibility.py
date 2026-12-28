@@ -41,15 +41,20 @@ plugin.register({
     if (entry.area === 'transcript-directive' && entry.data.name === 'blocks') claims.push(entry);
   },
   setInterval() {},
-  async rest(path) {
-    if (path !== '/blocks/a1b2c3d4') return {};
+  async rest(path, init) {
+    if (init?.sessionId !== 'sample') throw Error('Wrong session');
+    if (window.reportRoutes) {
+      window.reportRequests.push(path);
+      return window.reportRoutes[path] ?? {};
+    }
+    if (path !== '/blocks/a1b2c3d4?portable=1') return {};
     const data = JSON.parse(document.querySelector('#hb-standalone-data').textContent);
     return Array.isArray(data) ? {blocks: data} : data;
   }
 });
 if (claims.length !== 1) throw Error('Expected one blocks directive');
 createRoot(document.querySelector('#hb-standalone-root')).render(
-  claims[0].data.render({attrs: {id: 'a1b2c3d4'}, sessionId: 'sample', streaming: false})
+  claims[0].data.render({attrs: {id: window.reportId ?? 'a1b2c3d4'}, sessionId: 'sample', streaming: false})
 );
 """
 
@@ -69,6 +74,12 @@ def renderer(request: pytest.FixtureRequest) -> str:
         pytest.skip("Install Chromium and web dependencies")
     if request.param == "standalone":
         return (ROOT / "core/assets/standalone.js").read_text(encoding="utf-8")
+    return native_bundle()
+
+
+def native_bundle() -> str:
+    if not CHROME or not ESBUILD.exists():
+        pytest.skip("Install Chromium and web dependencies")
     return subprocess.run(
         [ESBUILD, "--bundle", "--alias:@hermes/plugin-sdk=./test-sdk.mjs",
          "--alias:react=./node_modules/react", "--minify"],

@@ -41,6 +41,7 @@ import type { Align } from "../core/fields";
 import type { Block } from "../registry";
 import { BlockActions } from "./actions";
 import { useExportChrome } from "./ExportChrome";
+import { readPortableRef } from "./portable";
 import { isTopLayer, popLayer, pushLayer } from "../core/overlays";
 
 const ID_PATTERN = /^[0-9a-f]{8}$/;
@@ -69,12 +70,24 @@ function committedVersion(data: unknown, said: number | undefined, viewing: numb
   return envelope ? 1 : null;
 }
 
+/** The portable binding a DRAWING holds (proposal: core/portable-zip.md). The ref rides ONLY the current
+ *  board's own load (?portable=1 — a CURRENT-load word, top-level, never inside stored), so an archived
+ *  version being looked at carries no binding, and the item disappears with the walk back in time.
+ *  Anything else — uppercase, short, not a string, absent — is no binding. */
+function committedRef(data: unknown, viewing: number | null): string | undefined {
+  if (viewing !== null) return undefined;
+  return readPortableRef(
+    typeof data === "object" && data !== null && !Array.isArray(data)
+      ? (data as { portable_ref?: unknown }).portable_ref : undefined,
+  ) ?? undefined;
+}
+
 // One stable empty list for the chrome's "nothing drawn yet" argument: a fresh [] every render would churn its
 // deps and let its scan re-commit forever.
 const NO_BLOCKS: Block[] = [];
 
 type State = { kind: "loading" } | { kind: "drawn"; blocks: Block[]; graph?: Graph; stored: unknown; projectionOnly: boolean;
-  version: number | null; align?: Align; textAlign?: Align; followUps?: FollowUp[] }
+  version: number | null; portableRef?: string; align?: Align; textAlign?: Align; followUps?: FollowUp[] }
   | { kind: "failed" };
 
 /**
@@ -197,6 +210,7 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
             drawn.current = blocks;
             setState({ kind: "drawn", blocks, graph, stored: envelope, projectionOnly: !isEnvelopeCarrying(data),
               version: committedVersion(data, boardVersion, viewing),
+              portableRef: committedRef(data, viewing),
               align: boardAlign, textAlign: boardTextAlign, followUps: boardFollowUps });
             // Only the LIVE answer says what this address IS now: the live row and the roster's word about
             // the address speak of the current version, whatever older one is being looked at.
@@ -294,6 +308,7 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
     stored: state.kind === "drawn" ? state.stored : null,
     projectionOnly: state.kind !== "drawn" || state.projectionOnly,
     boardId: id, drawnVersion: state.kind === "drawn" ? state.version : null,
+    portableRef: state.kind === "drawn" ? state.portableRef : undefined,
     getBoard: () => tagRef.current?.querySelector<HTMLElement>(".hb-blocks") ?? null,
     getHost: () => tagRef.current,
   });
