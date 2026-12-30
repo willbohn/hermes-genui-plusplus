@@ -30,11 +30,6 @@ Record the checks, results, limits, and reason for one of these outcomes:
 - **Reject** the change if the benefit does not justify the cost, rights are unclear, or a required check fails.
   Leave it out and note what evidence or redesign would warrant another look.
 
-For example, suppose a label fix comes with a refresh service. **Adapt** the fix to wrap long labels in the
-existing renderer without changing saved strings. Check a narrow board and its text fallback. **Reject** the
-service if it schedules even one job while disabled. Reconsider only with evidence of no extra work. This is
-a hypothetical bundle, not a claim about upstream.
-
 ## Worked decision: keep the control chart fix
 
 **Accept, already inherited.** Sagar Mainkar's
@@ -57,12 +52,9 @@ These checks cover the calculation and fallback, not a live installation.
 
 ## Keep pins and releases independent
 
-Propose accepted or adapted changes against this fork's `dev`. Run the [checks](CONTRIBUTING.md#checks),
-rebuild affected bundles from source, and get independent review. A merge is not a release. For a separately
-approved GenUI++ release, choose the fork's own version, update `plugin.yaml` and the changelog, validate the
-plugin, and tag the tested release commit. Record the fork URL and full commit SHA as the pin and retain the
-previous pin for rollback. Neither upstream tags nor a moving branch select that commit. Never deploy or
-change an installation automatically. Users choose whether to update.
+Submit accepted or adapted changes for [independent review on `dev`](CONTRIBUTING.md#branches).
+The fork [releases separately](CONTRIBUTING.md#releases). Neither an upstream tag nor a moving branch
+selects the installed commit. Users choose whether to update.
 
 ## Offer a fix upstream only by choice
 

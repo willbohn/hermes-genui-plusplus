@@ -3,12 +3,8 @@
 Hermes GenUI++ is an independent fork of [Sagar Mainkar’s Hermes GenUI v0.5.0](https://github.com/sagarmainkar/hermes-genui/releases/tag/v0.5.0), under the [MIT license](LICENSE).
 It draws charts, tables and interactive reports inside Hermes Desktop and the Webapp, with text fallbacks for chat apps.
 
-**Development preview. Keep your working installation.** The [roadmap](https://github.com/willbohn/hermes-genui-plusplus/blob/aad88ec1b085bfa84ba4712d513e91b741656ff7/ROADMAP.md)
-describes the criteria for recommending a switch, not features you can rely on today. The 0.5 features and demos
-below come from upstream. Both projects use `hermes-genui` in Hermes, so don't enable them side by side.
-
-In this fork, try [chart selection](tests/graph-selection.md), [graph examples](core/graph.md) and
-[offline reports](core/portable.md). See [Unreleased](CHANGELOG.md#unreleased) for changes since the fork.
+**Development preview. Keep your working installation.** Both projects use `hermes-genui`. Never enable
+them together. See [what changed in this fork](CHANGELOG.md#unreleased) and [how to test it](#-install).
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-4f7cff"></a>
@@ -18,14 +14,22 @@ In this fork, try [chart selection](tests/graph-selection.md), [graph examples](
   <a href="https://github.com/willbohn/hermes-genui-plusplus/actions"><img alt="Fork checks on dev" src="https://github.com/willbohn/hermes-genui-plusplus/actions/workflows/checks.yml/badge.svg?branch=dev"></a>
 </p>
 
-**New in 0.5:** tap an **ⓘ** or any **chart point** for the details behind it, **nine more chart kinds**, ready board
-prompts behind a **✦ button**, and boards that take their **colours from your Hermes theme**.
-[See what's new](#-new-in-05).
+## Roadmap
 
-https://github.com/user-attachments/assets/0db53c5b-6528-486d-88d2-4eebe5acdc85
+Help people understand an answer and check it for themselves. If only half the measurements arrived,
+show the gap beside the finding. Don't rank services on incomplete evidence.
 
-The 0.3 film, 73 seconds with sound: ask for a Today page and watch it track bills, orders and renewals, then ask
-for an executive dashboard and keep it in the sidebar. **[▶ Also on YouTube](https://youtu.be/kEnId7u-i9I)**
+- **Choose the clearest answer.** Use text for a single reading. For [comparable measurements](tests/graph-selection.md),
+  show the trend or difference and keep the full table one click away. Preserve units, sources and caveats.
+- **Make diagrams easier to request.** The [eight graph types](core/graph.md) accept explicit `show_blocks`
+  requests, one per new board. The default menu doesn't list them. Next, let the model look up the right
+  example on demand instead of sending every graph's fields on every turn.
+- **Keep the evidence.** [Portable reports](core/portable.md) carry exact saved data and readable text
+  offline. A short preview must never shorten a download. A missing graph source needs a warning.
+
+Before recommending a switch, [test one build](CONTRIBUTING.md#releases) in Desktop and the Webapp.
+Verify all eight graphs, keyboard access, text alternatives and offline downloads. Existing boards and
+tools must survive a switch back to original GenUI and a reinstall of GenUI++.
 
 **On this page:** [Install](#-install) · [Where it works](#-where-it-works) · [Today](#-today-a-personal-assistant-in-your-own-hermes) ·
 [Dashboards](#-dashboards-from-your-own-data) · [The blocks](#-the-blocks) · [What you can ask](#-what-you-can-ask) ·
@@ -34,6 +38,8 @@ for an executive dashboard and keep it in the sidebar. **[▶ Also on YouTube](h
 ---
 
 ## ✨ What it looks like
+
+These examples and demos come from upstream GenUI.
 
 | | |
 |:---:|:---:|
@@ -50,23 +56,6 @@ consistent, accessible design that follows your light or dark theme and your lan
 and a 401(k) what-if. **[▶ Also on YouTube](https://youtu.be/jknqytZrXAw)**
 
 https://github.com/user-attachments/assets/5b274da9-b756-4bb6-be72-9a5427fadc0d
-
-## 🆕 New in 0.5
-
-- **Details behind an ⓘ.** A stop, a row, a card or a chart point can carry its own photos, facts, links and buttons.
-  The board stays short; a tap opens the rest.
-- **Charts you can open.** Tap any bar, point or slice for its full numbers, and ask about it in the chat. Nine more
-  kinds: gauge, bullet, funnel, pareto, radar, control, bubble, box and treemap.
-- **The ✦ button** in the message box: eight ready board prompts with fields to fill in, plus your own saved ones.
-- **Boards that fit in.** Colours follow your Hermes theme, type follows the chat's text size in Hermes Desktop, and
-  long table cells wrap. Check original values before relying on an export.
-- **The assistant closes a "reply owed" once you've answered**, and Today can show Fahrenheit.
-- **Experimental:** small interactive widgets the model builds itself. Off until you turn on Advanced rendering in
-  Settings → Plugins → hermes-genui.
-- **Fixes:** the plugin loads on Python 3.11, boards draw as soon as they arrive, and a button always sends to its own
-  chat.
-
-The full list, with thanks to everyone who built it, is in the [changelog](CHANGELOG.md).
 
 ## 🚀 Install
 
