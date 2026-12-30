@@ -28,11 +28,18 @@ describe("readBlocks", () => {
 });
 
 describe("catalog parity", () => {
-  it("reads every catalog example as exactly one block, with nothing dropped", () => {
-    for (const entry of catalog.blocks.filter((b) => b.kind !== "include")) {  // include is resolved before storing
-      const read = readBlocksNoted([entry.example]);
-      expect([entry.kind, read.blocks.length, read.dropped]).toEqual([entry.kind, 1, []]);
-    }
+  // include is resolved before storing, so the renderer never receives it.
+  it.each(catalog.blocks.filter((entry) => entry.kind !== "include"))("reads the $kind example", (entry) => {
+    const { blocks, dropped } = readBlocksNoted([entry.example]);
+    expect(dropped).toEqual([]);
+    expect(blocks.map((block) => block.type)).toEqual([entry.kind]);
+  });
+
+  it.each(catalog.chart_kinds)("reads the $kind chart example without changing its kind", (entry) => {
+    const { blocks, dropped } = readBlocksNoted([entry.example]);
+    expect(dropped).toEqual([]);
+    // The heatmap example is the documented alias for a treemap in the chart reader.
+    expect(blocks).toMatchObject([{ type: "chart", spec: { type: entry.kind } }]);
   });
 });
 

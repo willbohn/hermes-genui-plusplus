@@ -14,11 +14,9 @@ Start with [existing PRs](https://github.com/willbohn/hermes-genui-plusplus/pull
 recipe or documentation fix can help as much as a feature. For a bug, include the fork commit, Hermes version,
 surface, steps, expected result and actual result. A draft PR with a failing test works well.
 
-The [roadmap](https://github.com/willbohn/hermes-genui-plusplus/blob/aad88ec1b085bfa84ba4712d513e91b741656ff7/ROADMAP.md)
-is a proposal, not a release announcement. It calls for consistent numbers and complete exports, eight accessible
-graph types on Desktop and Webapp, offline reports and a reversible switch. Review upstream changes individually.
-Adopt, adapt or decline each one. Disabled optional features must add no background work, requests, model calls or
-prompt overhead.
+Use the [roadmap](README.md#roadmap) to explain what readers gain. For upstream changes, follow the
+[review policy](UPSTREAM.md). For each optional feature, [compare disabled with absent](tests/disabled-cost.md).
+Require zero additional background work, network requests, model calls or prompt tokens while disabled.
 
 Before implementing new blocks, storage changes or other substantial features, open a **design PR against `dev`**
 with a short Markdown proposal, or use a fork issue if Issues is enabled. Both Issues and Discussions are currently
@@ -225,19 +223,19 @@ checks a synthetic report through both renderer entries. It does not replace tes
 TypeScript, both bundle comparisons, the browser regression and [eight legacy rollback cases](spikes/rollback/README.md).
 CI does not evaluate model quality, decide product fit or prove a live migration works.
 
+The Python and web checks run the shared catalog examples through the checker and renderer reader.
+Python also checks text fallbacks, the pinned full guide and the menu and spec length limits. Include blocks
+are resolved before rendering. A passing example does not prove field-by-field parity. For changed fields,
+review the Python checker, web reader, catalog guidance and text fallback together. Review any new
+`show_blocks` parameter or wording for prompt cost, and review generated changes alongside their source.
+
 ## Model checks
 
 If you change the catalog, fields, tool descriptions, visual reminder or prompt, add relevant synthetic prompts.
 Compare before and after on at least two models, including a small local model for new blocks. Follow the
 [eval guide](evals/README.md) and include the summary tables and any regressions. Use only authorized models.
 If access or cost prevents a run, state the gap in the PR and discuss it before release. Don't claim a pass.
-The menu budget is 3,250 characters and each block spec has a 1,500-character budget.
-
-## How we work
-
-For changes from Hermes GenUI, follow the [GenUI++ upstream review policy](UPSTREAM.md).
-The fork chooses its own release pin. Reviewing a change here does not require an upstream discussion
-or a catalog submission.
+The menu budget is 3,250 characters. Each block or chart-kind spec has a 1,500-character budget.
 
 ## Branches
 
@@ -256,17 +254,27 @@ or a catalog submission.
 
 ## Releases
 
-Releases require a separate maintainer decision. Verify the roadmap criteria, including rollback, on the same
-candidate. Prepare the version in `plugin.yaml`, matching manifest tests and [changelog](CHANGELOG.md) on `dev`.
-Follow [SemVer](https://semver.org), rerun the checks and run `hermes plugins validate .` in isolation.
+On `dev`, set the same [SemVer](https://semver.org) in `plugin.yaml` and `dashboard/manifest.json`.
+Update [manifest tests](tests/core/test_manifest.py) and the [changelog](CHANGELOG.md). Require the four
+[CI checks](#checks) for that commit and run `hermes plugins validate .` in isolation.
 
-Before release, [install the exact pin](README.md#-install) in a disposable profile with synthetic data.
-The [archive probe](tests/isolated-install.md) checks discovery, not the installer. In both Desktop and Webapp,
-download a portable ZIP, extract it offline and check the data and diagram. Rehearse rollback, a legacy edit
-and reinstall. Check the edit and original report separately. Record the host versions and tested commit.
-If the release tree changes, repeat the affected checks before tagging it.
+[Install that commit](README.md#-install) in a disposable environment with synthetic data. The
+[archive probe](tests/isolated-install.md) skips the installer. In both Desktop and the Webapp:
 
-Only a release PR goes from `dev` to `main`. Tag the verified release commit and publish its exact SHA and
-limitations on this fork. Updating an existing installation is a separate decision. Back up the profile's
-plugin data and record the previous working pin first. No automatic deployment, upstream PR or Hermes catalog
-update is part of this process.
+1. **Read.** Check that one renderer handles each board. Reopen chats and dashboards. Verify settings,
+   tool calls and [all eight graphs with text alternatives](tests/accessibility.md#test-each-graph-in-both-clients).
+   Report what ordinary prompts produce separately from explicit tool calls.
+2. **Export.** Verify [1,200 + 1,800 = 3,000](tests/table-contract.md) in chat and downloads. Extract
+   [portable ZIPs](core/portable.md) offline. Check the final qualification beyond character 500 in row 30
+   of a closed table. Check graph direction, values and caveats with and without images.
+3. **Roll back.** Back up the test profile and record the original GenUI pin. Switch back in that profile.
+   Read each fallback. Edit until the first revision leaves history, then reopen cold and reinstall GenUI++.
+   Verify the latest edit and saved answers separately from the [original graph](core/graph.md#why-two-files).
+   Never reattach a detached graph. If data or ticks disappear, [stop writes and recover](spikes/rollback/README.md#local-contract-and-recovery).
+
+Record the full commit SHA, host versions, results and limitations in the release PR. If the candidate
+changes, check CI on the new commit and repeat the affected client tests.
+
+Only a release PR goes from `dev` to `main`. Require separate maintainer approval. Verify the merged tree
+matches the tested tree and check `main` CI before tagging. Publish the fork URL, full release SHA and limits.
+Updating a working installation needs separate consent, a backup and the previous pin. No automatic deployment.

@@ -2,14 +2,14 @@
 
 **Export board → Portable report (.zip)** gives Desktop and Webapp readers the same files as
 `python -m hermes-genui-plusplus.core.portable` with default options. See the [offline guide](portable.md)
-and [roadmap §3](https://github.com/willbohn/hermes-genui-plusplus/blob/aad88ec1b085bfa84ba4712d513e91b741656ff7/ROADMAP.md#3-keep-reports-useful-outside-hermes).
+and [roadmap](../README.md#roadmap).
 
 ## Which data travels
 
 The host routes the chat's `sessionId` to its Hermes server and profile. The ordinary board load adds
 `?portable=1`. Only a current board in `store.default_root()` gets a `portable_ref`. The digest covers
 the resolved store, board ID and saved JSON, including any version. It's a freshness check, not permission.
-An explicit version request never gets a reference, even for today's version. Cross-profile fallback views,
+Symlinked stores and board files get no reference. Neither do explicit version requests. Cross-profile fallback views,
 missing session IDs and older servers without references keep the other downloads.
 
 Selecting ZIP sends one `GET /blocks/{id}/portable?version=N&ref=...`. The server reads only the effective
@@ -28,13 +28,13 @@ base64. These are application limits, not a guarantee that every host accepts th
 
 ## What readers see
 
-Opening the menu makes no export request. Selection keeps it open while the request runs. Ignore duplicate
-selections and discard late replies after dismissal, navigation or replacement of the drawing. A successful
+Opening the menu makes no export request. While Markdown or ZIP is pending, the menu ignores other selections.
+Dismissing the menu, navigating away or replacing the drawing discards late replies. A successful ZIP
 download closes the menu unless the writer returned warnings, such as an omitted image. Those appear in
 the open menu and the report. Saved data can include hidden rows and fields. Review it before sharing.
 
-Invalid requests (400), unreadable or missing boards (404), stale drawings (409), oversized reports (413),
-writer failures (503) and failed transfers save nothing. Retry from the current view or use the local command.
+For a stale drawing (409), reopen the current board. For an oversized report (413), use the local command.
+Invalid requests (400), unreadable or missing boards (404), writer failures (503) and failed transfers save nothing.
 
 ## Acceptance
 

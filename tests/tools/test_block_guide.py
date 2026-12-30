@@ -31,12 +31,11 @@ def test_the_menu_names_every_block_in_the_catalog():
     assert missing == []
 
 
-def test_each_blocks_spec_stays_readable():
-    # A spec is sent only when its block is drawn, so a field costs only its own block; this keeps each one short
-    # enough to read in one go (the calculator, the longest, is about 1,150).
-    long = [(b["kind"], len(catalog_text.spec(b["kind"]))) for b in CATALOG["blocks"]
-            if len(catalog_text.spec(b["kind"])) > 1500]
-    assert long == []
+@pytest.mark.parametrize("kind", [entry["kind"] for entry in CATALOG["blocks"] + CATALOG["chart_kinds"]])
+def test_each_catalog_spec_stays_within_its_budget(kind: str):
+    spec = catalog_text.spec(kind)
+    assert spec is not None
+    assert len(spec) <= 1500
 
 
 def test_the_menu_is_a_fraction_of_the_full_guide():
