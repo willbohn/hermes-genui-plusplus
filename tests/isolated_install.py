@@ -39,6 +39,8 @@ def check_tools(package: Path) -> None:
 
 
 async def check_renderer(package: Path) -> None:
+    import httpx
+    from fastapi import FastAPI
     from hermes_cli.web_routers import desktop_plugins as web
 
     root = package.parents[1] / "desktop-plugins"
@@ -48,8 +50,13 @@ async def check_renderer(package: Path) -> None:
     assert not report["refused"] and not report["touched"], report
     listed = await web.list_desktop_plugins(str(root))
     assert [e["name"] for e in listed["entries"] if e["isDirectory"]] == [NAME], listed
-    loaded = await web.read_desktop_plugin_file(str(root / NAME / "plugin.js"))
-    assert loaded["text"].encode() == (package / "desktop/plugin.js").read_bytes()
+    # Exercise the Webapp contract, including hosts that use request headers for cache validation.
+    app = FastAPI()
+    app.include_router(web.router)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/api/desktop-plugins/read", params={"path": str(root / NAME / "plugin.js")})
+        response.raise_for_status()
+        assert response.json()["text"].encode() == (package / "desktop/plugin.js").read_bytes()
     print("Webapp found one byte-identical renderer after two scans")
 
 

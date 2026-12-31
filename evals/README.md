@@ -99,6 +99,7 @@ Each prompt passes or fails on its own:
 
 - **A drawing prompt** passes when a board was drawn (it passed the plugin's checks) and it contains the `expect` block
   or one of its `alternatives`, plus every `also`. With `kind`, it must also contain a chart of that kind.
+- **A standalone graph prompt** passes when the one accepted board contains just the requested graph kind.
 - **A `none` prompt** passes when nothing was drawn.
 
 A whole run has no single pass mark, because models differ and small ones vary from run to run. Judge a change by

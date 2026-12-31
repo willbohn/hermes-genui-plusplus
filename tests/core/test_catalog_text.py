@@ -59,7 +59,7 @@ def test_widget_carries_its_own_example_line_in_the_full_guide():
 def test_flow_says_it_is_a_chain_and_where_branching_graphs_go():
     by_kind = {entry["kind"]: entry for entry in CATALOG["blocks"]}
     flow, steps = by_kind["flow"], by_kind["steps"]
-    assert "mermaid code block in the reply" in flow["use_when"]
+    assert "A chain only" in flow["use_when"] and "dependency graph for prerequisites" in flow["use_when"]
     for words in ("nodes 2-10", "groups ≤3", "right | down", "note ≤280"):
         assert words in flow["fields"], words
     for words in ("for: a flow id", "items 2-12", "text ≤600", "node", "image"):

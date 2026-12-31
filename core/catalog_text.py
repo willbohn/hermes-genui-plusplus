@@ -6,6 +6,9 @@ from pathlib import Path
 CATALOG_PATH = Path(__file__).resolve().parent / "catalog.json"
 # The short menu for the menu guide (#42): one line per block on what it is for. Every catalog block is named in it.
 MENU_PATH = Path(__file__).resolve().parent / "menu.txt"
+GRAPH_RULE = ("Call show_blocks with one graph alone on a new board and no other options. Copy the shape, not the "
+              "example data. Keep exact values, units and caveats. For a single reading or unsuitable data, "
+              "answer in text.")
 
 
 def _example(entry: dict) -> str:
@@ -43,6 +46,25 @@ def chart_kind_spec(kind: str, catalog: dict | None = None) -> str | None:
         return None
     head = f'{kind} (a chart kind): write {{"type": "chart", "kind": "{kind}", ...}}.'
     return f'{head} Fields: {entry["fields"]}\nExample: {_example(entry)}'
+
+
+def _graph_guide(entry: dict, rule: str = "") -> str:
+    params = {"blocks": [{"type": "graph", "graph": entry["example"]}]}
+    example = json.dumps(params, ensure_ascii=False, separators=(",", ":"))
+    return f'{entry["kind"]} (graph): {entry["fields"]}{rule}\nExample: {example}'
+
+
+def graph_spec(kind: str) -> str | None:
+    """Guide one graph publication request. A graph isn't a block spec or a chart kind."""
+    catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    entry = next((e for e in catalog["graph_kinds"] if e["kind"] == kind), None)
+    return _graph_guide(entry, "\n" + GRAPH_RULE) if entry is not None else None
+
+
+def describe_graphs() -> str:
+    """The opt-in full guide has no block_guide tool, so give the same references inline."""
+    catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    return "\n\n".join([f"Standalone graphs: {GRAPH_RULE}", *map(_graph_guide, catalog["graph_kinds"])])
 
 
 def icons_line() -> str:

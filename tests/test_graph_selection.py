@@ -83,6 +83,29 @@ def test_plain_reading_without_losing_an_explicit_card(host: Host) -> None:
     assert ask(host, "Make a card for the latest latency.", stat)[0].startswith("::blocks")
 
 
+def test_current_reading_in_a_single_kpi_stays_text(host: Host) -> None:
+    question = "The current pressure reading is 104 kPa. What is the current reading? There are no previous samples."
+    item = {"label": "Pressure", "value": 104, "unit": "kPa"}
+    board = [{"type": "kpis", "items": [item]}]
+    reply, saved = ask(host, question, board)
+    assert reply == "Pressure: 104 kPa"
+    assert saved == board
+    assert ask(host, "Show the current pressure as a KPI.", board)[0].startswith("::blocks")
+    assert ask(host, question, [{"type": "kpis", "items": [dict(item, value=0)]}])[0] == "Pressure: 0 kPa"
+
+
+def test_single_reading_keeps_richer_kpi_boards(host: Host) -> None:
+    item = {"label": "Pressure", "value": 104, "unit": "kPa"}
+    for board in (
+        {"type": "kpis", "items": [item, dict(item, label="Other")]},
+        {"type": "kpis", "items": [dict(item, previous=105)]},
+        {"type": "kpis", "items": [dict(item, trend=[105, 104])]},
+        {"type": "kpis", "items": [dict(item, info=[{"type": "text", "text": CAVEAT}])]},
+        {"type": "kpis", "items": [item], "info": [{"type": "text", "text": CAVEAT}]},
+    ):
+        assert ask(host, "What is the current pressure?", [board])[0].startswith("::blocks")
+
+
 @pytest.mark.parametrize("question,axis,xs,ys", [
     ("How did latency change over time?", DATE, DAYS[:3], [None, 0, None]),
     ("Any outliers?", SERVICE, ["a", "a", "c"], [1, 2, 3]),

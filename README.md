@@ -21,9 +21,10 @@ show the gap beside the finding. Don't rank services on incomplete evidence.
 
 - **Choose the clearest answer.** Use text for a single reading. For [comparable measurements](tests/graph-selection.md),
   show the trend or difference and keep the full table one click away. Preserve units, sources and caveats.
-- **Make diagrams easier to request.** The [eight graph types](core/graph.md) accept explicit `show_blocks`
-  requests, one per new board. The default menu doesn't list them. Next, let the model look up the right
-  example on demand instead of sending every graph's fields on every turn.
+- **Make diagrams easier to request.** The default menu points to the [eight graph types](core/graph.md).
+  Ask in ordinary chat, for example, “Which tasks overlap in this schedule?” The model can look up one
+  graph's guide on demand and use it on a new board. Single readings and data that don't fit stay in text.
+  Ordinary-chat graph selection still needs model checks.
 - **Keep the evidence.** [Portable reports](core/portable.md) carry exact saved data and readable text
   offline. A short preview must never shorten a download. A missing graph source needs a warning.
 

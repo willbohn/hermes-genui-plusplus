@@ -15,7 +15,7 @@ def intent(text: str) -> Intent | None:
     if len(text) > 1000:
         return None
     words = " ".join(text.lower().split())
-    if re.search(r"\b(tables?|charts?|graphs?|plots?|cards?|boards?|dashboards?|visual\w*|text|markdown|"
+    if re.search(r"\b(tables?|charts?|graphs?|plots?|cards?|boards?|dashboards?|kpis?|visual\w*|text|markdown|"
                  r"csv|json|list|only|how to|how (do|can) i|instructions?|steps?|define|don't|do not)\b", words):
         return None
     if re.search(r"\b(outliers?|spikes?|anomalies|anomaly|stands? out)\b", words):
@@ -42,11 +42,20 @@ def _label(value: object) -> TypeGuard[str]:
 
 
 def plain_reading(board: object) -> str | None:
-    """Only replace a lone stat, never a trend, change, action or board update."""
+    """Only replace a lone stat or KPI, never a trend, change, action or board update."""
     if not isinstance(board, list) or len(board) != 1 or not isinstance(board[0], dict):
         return None
-    item = board[0]
-    if item.get("type") != "stat" or item.keys() - {"type", "label", "value", "unit"}:
+    block = board[0]
+    if block.get("type") == "kpis" and block.keys() == {"type", "items"}:
+        items = block["items"]
+        if not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], dict):
+            return None
+        item = items[0]
+    elif block.get("type") == "stat":
+        item = {k: v for k, v in block.items() if k != "type"}
+    else:
+        return None
+    if item.keys() - {"label", "value", "unit"}:
         return None
     value, label, unit = item.get("value"), item.get("label"), item.get("unit", "")
     if (not _number(value) or not _label(label) or not isinstance(unit, str)

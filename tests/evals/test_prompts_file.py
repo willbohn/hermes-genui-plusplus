@@ -27,6 +27,10 @@ def _chart_kinds() -> tuple[str, ...]:
     return tuple(re.findall(r'"(\w+)"', re.search(r"CHART_KINDS = \(([^)]*)\)", text).group(1)))
 
 
+def _graph_kinds() -> set[str]:
+    return {entry["kind"] for entry in json.loads((ROOT / "core" / "catalog.json").read_bytes())["graph_kinds"]}
+
+
 def test_every_prompt_is_well_formed():
     prompts = tomllib.loads(PROMPTS.read_text(encoding="utf-8"))["prompt"]
     kinds = _block_kinds()
@@ -37,11 +41,14 @@ def test_every_prompt_is_well_formed():
         assert not set(p) - KEYS, f"{where}: unknown keys {sorted(set(p) - KEYS)}"
         assert isinstance(p.get("id"), str) and re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", p["id"]), where
         assert isinstance(p.get("text"), str) and p["text"].strip(), f"{where}: text is required"
-        assert p.get("expect") == "none" or p.get("expect") in kinds, f"{where}: expect {p.get('expect')!r}"
+        assert p.get("expect") in kinds | {"none", "graph"}, f"{where}: expect {p.get('expect')!r}"
         for key in ("alternatives", "also"):
             assert all(t in kinds for t in p.get(key, [])), f"{where}: {key} names an unknown block"
         if "kind" in p:
-            assert p["expect"] == "chart" and p["kind"] in _chart_kinds(), f"{where}: kind {p['kind']!r}"
+            allowed = {"chart": _chart_kinds(), "graph": _graph_kinds()}
+            assert p["kind"] in allowed.get(p["expect"], ()), f"{where}: kind {p['kind']!r}"
+        if p["expect"] == "graph":
+            assert "kind" in p and not ({"alternatives", "also"} & set(p)), where
         if p["expect"] == "none":
             assert not ({"alternatives", "also", "kind"} & set(p)), f"{where}: nothing else goes with none"
 
@@ -87,3 +94,13 @@ def test_involves_and_markdown():
     text = run.markdown([row], "gemma-4-12b", "table")
     assert text.startswith("**gemma-4-12b** (blocks: table): 1/1 passed, first call valid 1/1, made-up tags 0")
     assert "| table-phones | table | table | ✅ | 1 |  |" in text
+
+
+def test_score_requires_one_standalone_graph_of_the_expected_kind():
+    run = _runner()
+    case = {"expect": "graph", "kind": "gantt"}
+    gantt = {"type": "graph", "graph": {"kind": "gantt"}}
+    wrong = {"type": "graph", "graph": {"kind": "dependency"}}
+    assert run.score(case, [[gantt]]) == (True, "")
+    for boards in ([[wrong]], [[gantt, wrong]], [[gantt], [gantt]], [[{"type": "section", "children": [gantt]}]]):
+        assert not run.score(case, boards)[0]
