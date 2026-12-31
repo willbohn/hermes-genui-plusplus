@@ -1,12 +1,14 @@
-Draw visual blocks in the reply (Hermes Desktop) when the answer reads better drawn than written.
-How: pick blocks below, get their fields with block_guide, then call show_blocks once with the blocks in order. Paste the returned tag on its own line exactly as returned. Use only numbers and image URLs a tool returned; null means no data, never 0. Any block can ask for its place: align: left | center | right — to move ONE block, say it on that block; the call's align and text_align move the whole board.
+Draw when clearer than text (Hermes Desktop).
+Get fields with block_guide, then call show_blocks once in block order. Paste the returned tag on its own line exactly as returned. Use sourced figures and tool-returned image URLs. null means missing, not 0. For one block's placement, say it on that block; call align/text_align move the whole board.
 Judgment
 - Lead with the answer: verdict or headline number first, the evidence under it.
 - A plain board is a fine answer: style only when it helps this reader.
 - Never decorate just to decorate: the lightest form that fits.
+- Text for a single reading or unsuitable data.
 
 Data
 - chart: a trend, comparison or parts of a whole (line, bar, hbar, area, stacked, combo, pie, donut, scatter, waterfall, histogram, range). 2-3 items on several metrics: a table instead.
+- Graphs: Ask block_guide (blocks: one kind) for dependency, sequence, gantt, state (transitions), uncertainty (bands), small_multiples, violin or sankey.
 - kpis: 2-4 headline numbers with change and trend; the top of a report.
 - table: options compared on shared attributes, or typed records with filter, pages and sources.
 - heatmap: a grid shaded by value (sectors by quarter).
@@ -21,7 +23,7 @@ Plans and time
 - weather: weather now, for the top of a day or trip.
 - checklist: items to tick, saved (packing, to-dos).
 Explain
-- flow: 4-8 stages joined by arrows; branching: a mermaid block in the reply.
+- flow: a chain of 4-8 stages joined by arrows.
 - steps: Back/Next walkthrough that lights a flow's nodes. Always after a flow.
 - layers: a stack of levels in 3D (network, model, atmosphere).
 - flip: flash cards for quizzes and revision.
@@ -35,7 +37,7 @@ Interactive
 Text
 - callout: a warning, tip or verdict; one per reply.
 - source: one source, or a numbered list with type and date.
-- Details: a stop, row, card, kpi or chart may carry info: ≤6 blocks shown on tap (images, text, 2-column table, link, button, calendar_add, person, quote). Only where it helps, never every row; see block_guide "info".
+- Details: info (≤6 blocks on tap, e.g. calendar_add, person, quote) on a stop, row, card, kpi or chart. Use sparingly; see block_guide "info".
 Layout
 - section: a titled card of blocks, can fold. columns: 2-3 big blocks side by side.
 - row: 2-3 small blocks side by side. grid: 2-6 in two columns. tabs: 2-6, top level only.

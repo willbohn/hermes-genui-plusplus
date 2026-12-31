@@ -98,7 +98,7 @@ def score(case: dict, boards: list[list]) -> tuple[bool, str]:
     """Whether the boards drawn for a prompt are what it expects, and why not.
 
     expect "none": nothing drawn.  Otherwise a board holds `expect` (or one of `alternatives`), every type in `also`,
-    and, for a chart with `kind`, a chart of that kind.
+    and, for a chart with `kind`, a chart of that kind. A graph must be the only block on the only board.
     ({"expect": "none"}, []) → (True, "")
     ({"expect": "table"}, [[{"type": "chart"}]]) → (False, "drew chart, expected table")
     """
@@ -107,6 +107,13 @@ def score(case: dict, boards: list[list]) -> tuple[bool, str]:
         return (not boards, "" if not boards else f"drew {', '.join(drawn)}, expected nothing")
     if not boards:
         return False, "nothing drawn"
+    if case["expect"] == "graph":
+        if len(boards) != 1 or len(boards[0]) != 1 or drawn != ["graph"]:
+            return False, "expected one standalone graph"
+        payload = boards[0][0].get("graph")
+        actual = payload.get("kind") if isinstance(payload, dict) else None
+        expected = case["kind"]
+        return (True, "") if actual == expected else (False, f"graph kind {actual}, expected {expected}")
     wanted = [case["expect"], *case.get("alternatives", [])]
     if not any(t in drawn for t in wanted):
         return False, f"drew {', '.join(drawn)}, expected {' or '.join(wanted)}"

@@ -7,7 +7,7 @@ from ..blocks.chart import CHART_KINDS
 from ..blocks.common import align_word, board_address, follow_up_problems, follow_up_words, link_problems, link_words
 from ..core import advanced, drawn, store, surface
 from ..core.graph_selection import prefer_chart
-from ..core.catalog_text import describe, icons_line, spec
+from ..core.catalog_text import describe, describe_graphs, icons_line, spec
 from ..core.catalog_text import menu as core_menu
 from ..core.guide import GUIDE
 from ..core.check import (IMAGE_URL_FIELDS, MAX_NESTING, check_blocks, child_lists, guess_kinds, too_deep,
@@ -274,8 +274,7 @@ UPDATED = ("Updated the same live board {addr} to v{version} — the tag below i
 
 # The same sentence in the short-menu schema (#42): the menu names the blocks, the living words ride in the
 # parameters — target and links — where the schema can carry them in full.
-LIVING_MENU = ("\n\nBoards live: the id in a board's tag is its address, so a board you drew earlier can be updated "
-               "in place (target) or connected to (links) instead of redrawn. See target and links.")
+LIVING_MENU = "\n\nUse a board tag ID for target (update) or links."
 
 
 def _gate(blocks: list, **kwargs) -> str | None:
@@ -404,9 +403,10 @@ def schema(guide: str = "full") -> dict:
             "Draw visual blocks in the reply (Hermes Desktop): itineraries, trends, comparisons, headline numbers, "
             "photos. Use it when the answer reads better drawn than written. "
             "Paste the returned tag on its own line exactly as returned. "
-            "Use only numbers and image URLs a tool returned. "
+            "Use sourced figures and tool-returned image URLs. "
             "Boards live: the id in a board's tag is its address, so a board you drew earlier can be updated in "
             "place (target) or connected to (links) instead of redrawn. See target and links.\n\n" + describe()
+            + "\n\n" + describe_graphs()
         )
     return {
         "name": "show_blocks",

@@ -50,11 +50,16 @@ refer to [upstream Hermes GenUI](https://github.com/sagarmainkar/hermes-genui).
 
 ### Changed
 
+- The default `show_blocks` menu now points to the [eight graph types](core/graph.md). The existing `block_guide`
+  returns the requested graph's example on demand; the full guide includes them inline. Graphs still use one
+  new board each, with exact source data and a readable text fallback.
 - Identify Hermes GenUI++ in setup, contribution and private reporting instructions. The plugin homepage and
   HTTP User-Agent now point to the fork. The plugin ID remains `hermes-genui`.
 
 ### Fixed
 
+- A single reading in a one-item KPI board can stay in text just like a single stat. Explicit KPI requests,
+  trends and details keep the board.
 - Closing an expanded board brings its button back into view in chat. Sequence arrows line up with their
   actors even inside indented messages. Sequence guides and Sankey ribbons have stronger contrast.
 - Structured tables keep flat and nested amounts together. Chat, the board and Markdown now show $3,000

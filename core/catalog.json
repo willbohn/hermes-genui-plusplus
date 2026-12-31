@@ -33,6 +33,142 @@
   "info",
   "alert"
  ],
+ "graph_kinds": [
+  {
+   "kind": "dependency",
+   "fields": "For prerequisites and failure impact. Use nodes {id,label} with distinct case-sensitive IDs, even for equal labels. Each edge [a,b] means a must finish before b. Keep loops; failed is optional and names a known ID. An arrow doesn't say a job ran or failed.",
+   "example": {
+    "schema": 2, "kind": "dependency", "failed": "b",
+    "finding": "Build failed. Hold release and repair the test loop before retrying.",
+    "caveat": "Dependencies only. No run times reported.", "source": "Synthetic job log",
+    "nodes": [
+     {"id": "b", "label": "Build"}, {"id": "t1", "label": "Test"}, {"id": "t2", "label": "Test"},
+     {"id": "ship", "label": "Release"}, {"id": "audit", "label": "Review"}, {"id": "docs", "label": "Docs"}
+    ],
+    "edges": [["t1", "ship"], ["t2", "ship"], ["b", "t1"], ["b", "t2"], ["t2", "audit"], ["audit", "t2"]]
+   }
+  },
+  {
+   "kind": "sequence",
+   "fields": "For a message trace. Keep case-sensitive actor IDs and UTC event order, even at ties. Retry ref names the earlier attempt with the same direction; response ref names that exact attempt and reverses direction.",
+   "example": {
+    "schema": 2, "kind": "sequence",
+    "finding": "Stop retrying. The retry succeeded before the first attempt replied.",
+    "caveat": "Times are rounded to seconds. Event order comes from the trace.", "source": "Synthetic lookup trace",
+    "actors": [{"id": "ui", "label": "Client"}, {"id": "A", "label": "API"}, {"id": "a", "label": "API"}],
+    "events": [
+     {"id": "start", "at": "2028-02-29T23:59:59Z", "sender": "ui", "receiver": "A", "type": "call", "label": "Search"},
+     {"id": "first", "at": "2028-03-01T00:00:00Z", "sender": "A", "receiver": "a", "type": "call", "label": "Lookup"},
+     {"id": "again", "at": "2028-03-01T00:00:01Z", "sender": "A", "receiver": "a", "type": "retry", "ref": "first", "label": "Lookup"},
+     {"id": "win", "at": "2028-03-01T00:00:01Z", "sender": "a", "receiver": "A", "type": "response", "ref": "again", "label": "Found"},
+     {"id": "late", "at": "2028-03-01T00:00:01Z", "sender": "a", "receiver": "A", "type": "response", "ref": "first", "label": "Busy"},
+     {"id": "done", "at": "2028-03-01T00:00:01Z", "sender": "A", "receiver": "ui", "type": "response", "ref": "start", "label": "Results"}
+    ]
+   }
+  },
+  {
+   "kind": "gantt",
+   "fields": "For overlapping tasks and milestones by date. Use YYYY-MM-DD dates, an IANA zone or UTC, calendar all-days, and a span of at most 92 days. A task includes start and excludes end; a milestone has only at and takes no time. No hourly or workdays-only schedule.",
+   "example": {
+    "schema": 2, "kind": "gantt", "calendar": "all-days", "zone": "America/New_York",
+    "finding": "Reserve a second rig on February 29. Both trials need one.",
+    "caveat": "Planned days only. No hourly bookings.", "source": "Synthetic lab schedule",
+    "items": [
+     {"id": "a", "label": "Trial", "start": "2028-02-28", "end": "2028-03-01"},
+     {"id": "b", "label": "Trial", "start": "2028-02-29", "end": "2028-03-02"},
+     {"id": "check", "label": "Inspection", "at": "2028-03-01"},
+     {"id": "c", "label": "Calibration", "start": "2028-03-02", "end": "2028-03-03"},
+     {"id": "d", "label": "Weekend run", "start": "2028-03-11", "end": "2028-03-13"},
+     {"id": "done", "label": "Sign-off", "at": "2028-03-13"}
+    ]
+   }
+  },
+  {
+   "kind": "state",
+   "fields": "For allowed state transitions, not an event history. Use unique node IDs, one initial ID and terminals listing exactly the IDs with no outgoing rules. Keep unique [from,to,condition] triples, including self-loops and different conditions for the same pair.",
+   "example": {
+    "schema": 2, "kind": "state",
+    "finding": "Send an edited order back to review before shipping.",
+    "caveat": "Rules only. No order history.", "source": "Synthetic order policy",
+    "initial": "check", "terminals": ["sent", "void"],
+    "nodes": [
+     {"id": "check", "label": "Review"}, {"id": "ready", "label": "Approved"},
+     {"id": "sent", "label": "Shipped"}, {"id": "void", "label": "Cancelled"}
+    ],
+    "transitions": [
+     ["check", "check", "Evidence pending"], ["check", "ready", "Checks passed"],
+     ["check", "void", "Rejected"], ["ready", "check", "Address changed"],
+     ["ready", "check", "Quantity changed"], ["ready", "sent", "Carrier collected"]
+    ]
+   }
+  },
+  {
+   "kind": "uncertainty",
+   "fields": "For estimates with reported intervals. Use one unit, define what the bounds mean and use strictly increasing UTC timestamps. lower <= value <= upper; both bounds are null if unavailable, and all three are null for missing observations. Never calculate bounds or bridge gaps.",
+   "example": {
+    "schema": 2, "kind": "uncertainty",
+    "finding": "Keep frost protection on. The 03:00 forecast spans freezing.",
+    "caveat": "No forecast at 02:00 UTC. No bounds at 05:00 UTC.",
+    "source": "Synthetic hourly greenhouse forecast",
+    "unit": "°C", "bounds": "10th and 90th percentiles of predicted temperature",
+    "points": [
+     {"at": "2028-02-29T01:00:00Z", "value": 2, "lower": 1, "upper": 3},
+     {"at": "2028-02-29T02:00:00Z", "value": null, "lower": null, "upper": null},
+     {"at": "2028-02-29T03:00:00Z", "value": 0.5, "lower": -2, "upper": 2},
+     {"at": "2028-02-29T04:00:00Z", "value": 0, "lower": 0, "upper": 0},
+     {"at": "2028-02-29T05:00:00Z", "value": 1, "lower": null, "upper": null}
+    ]
+   }
+  },
+  {
+   "kind": "small_multiples",
+   "fields": "For service series on one scale. Use the same unit and schedule for each panel; one value or null per slot. Set comparable only for the same measure, window and conditions. Include every service. The tool computes the finding, so omit finding and don't rank incomplete or incomparable panels.",
+   "example": {
+    "schema": 2, "kind": "small_multiples", "metric": "Queue delay", "comparable": true,
+    "caveat": "Four scheduled probes per service. No causal inference.", "source": "Synthetic release log",
+    "schedule": ["before", "one", "two", "after"],
+    "panels": [
+     {"service": "web", "unit": "ms", "values": [10, 15, 20, 30]},
+     {"service": "api", "unit": "ms", "values": [0, null, null, 60]}
+    ]
+   }
+  },
+  {
+   "kind": "violin",
+   "fields": "For raw sample distributions on a common unit. Use unique group labels and 0-24 observed numbers per group; keep order, repeats and zeros, never null. Note incomplete sampling. Sparse groups show points, not a density curve; don't infer significance.",
+   "example": {
+    "schema": 2, "kind": "violin", "unit": "ms",
+    "finding": "Investigate Split. Steady and Split both have a median of 50 ms, but only Split exceeds 70 ms.",
+    "caveat": "One synthetic run. Do not infer future rates.", "source": "Synthetic latency samples",
+    "groups": [
+     {"label": "Steady", "values": [50, 40, 45, 48, 49, 50, 50, 50, 51, 52, 55, 60]},
+     {"label": "Split", "values": [20, 21, 22, 22, 23, 24, 76, 77, 78, 78, 79, 80]},
+     {"label": "Pilot", "values": [45.5, 20, 45.5]},
+     {"label": "Offline", "values": []},
+     {"label": "Fixed", "values": [50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50]}
+    ]
+   }
+  },
+  {
+   "kind": "sankey",
+   "fields": "For measured flows between consecutive stages. Give nodes unique case-sensitive IDs and each directed source/target pair one nonnegative integer amount in a shared unit. Keep zeros and unmatched inflow and outflow separate; don't invent links or balancing amounts.",
+   "example": {
+    "schema": 2, "kind": "sankey", "unit": "L",
+    "finding": "Check both meters before closing the water audit.",
+    "caveat": "The readings do not explain the differences.", "source": "Synthetic meter log",
+    "stages": [
+     [{"id": "tank", "label": "Tank"}],
+     [{"id": "A", "label": "Meter"}, {"id": "a", "label": "Meter"}],
+     [{"id": "wash", "label": "Wash"}, {"id": "cool", "label": "Cooling"}]
+    ],
+    "flows": [
+     {"source": "tank", "target": "A", "value": 60}, {"source": "tank", "target": "a", "value": 40},
+     {"source": "A", "target": "wash", "value": 35}, {"source": "A", "target": "cool", "value": 15},
+     {"source": "a", "target": "cool", "value": 50}
+    ]
+   }
+  }
+ ],
  "blocks": [
   {
    "kind": "chart",
@@ -425,7 +561,7 @@
   {
    "kind": "flow",
    "for": "Boxes joined by arrows, holding chips of what's in them.",
-   "use_when": "Explainers, 4-8 stages. A chain only; branching graphs: a mermaid code block in the reply.",
+   "use_when": "Explainers, 4-8 stages. A chain only; use a dependency graph for prerequisites.",
    "fields": "id (for steps). title. direction: right | down. nodes 2-10: [{id, label, icon, note ≤280, holds: ≤10 chips (text ≤16 or {text, tone: accent})}]. groups ≤3: [{label, nodes: adjacent ids, count: 2-100}] frame a repeat.",
    "example": {
     "type": "flow",

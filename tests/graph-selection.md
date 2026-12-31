@@ -29,11 +29,12 @@ with a session ID. It does not make the model call a tool or convert free text i
 | Any outliers in these runs? | At least three readings by distinct name or regular date | Bars by name or a line by date, no statistical claim |
 | How does latency relate to load? | At least three complete numeric pairs with units | Scatter, in input order |
 | Compare service latency. | Two or more distinct names, one common measure | Bars on one scale |
-| What is the latest latency? | A single `stat` with label, value and optional unit | Plain text, such as `Latency: 0 ms` |
+| What is the latest latency? | A single `stat` or one `kpis` item with label, value and optional unit | Plain text, such as `Latency: 0 ms` |
 
 Short, literal labels and numeric values are required. Flat and nested cells work. Equal values, incomplete
 pairs, ambiguous cells, irregular dates, interactive tables and explicit table requests keep the supplied
-layout. A dedicated card request, a stat with a change or trend, and an updated board keep their tags.
+layout. Explicit card or KPI requests, changes, trends, details and updated boards keep their tags.
+Replacing a tag with text changes the displayed reply, not the saved board or the model's tool call.
 The producer still owns the meaning, units, comparability, finding and caveats. Use the
 [coverage rules](../core/coverage.md) before ranking services. Text-only chat keeps its usual preview limits.
 

@@ -4,11 +4,11 @@
 # Each [[prompt]] has:
 #   id            unique, short, kebab-case: "<block>-<what>" or "none-<what>"
 #   text          what the user types. Put the data in it: the runner gives the model no tools but show_blocks.
-#   expect        the block type a good answer uses, or "none" when nothing should be drawn
+#   expect        a block type, "graph" for a standalone graph, or "none" when nothing should be drawn
 # and optionally:
 #   alternatives  other block types that are just as good, e.g. ["chart"] for a ranked list
 #   also          block types that must appear as well, for answers made of several blocks
-#   kind          for expect = "chart": the chart kind it should be (line, bar, hbar, combo, pie, donut, ...)
+#   kind          the chart kind, or the required kind for expect = "graph"
 #   from          where the prompt came from: "seed", or an issue such as "#21"
 #
 # Aim for at least two prompts per block, a few that combine blocks, and a few where nothing should be drawn.
@@ -539,3 +539,58 @@ text = "Revenue report for 2026: total revenue $4.2M, up 12%; gross margin 18%; 
 expect = "kpis"
 alternatives = ["stat"]
 from = "details"
+
+# Standalone graph discovery. These requests name the reader's goal, not the tool or graph kind.
+
+[[prompt]]
+id = "graph-build-impact"
+text = "Make a diagram for the release review. Compile failed. Smoke tests and Packaging both need Compile; Publish needs both Smoke tests and Packaging. The Docs check is independent. Show which jobs are blocked by the failure. We don't know the run times."
+expect = "graph"
+kind = "dependency"
+
+[[prompt]]
+id = "graph-lookup-retry"
+text = "Draw who sent what in this lookup trace, so I can tell which attempt got the reply. On 2027-05-01 UTC: at 09:00:00 the App asks Cache for item R; at 09:00:03 the App retries the same lookup; at 09:00:04 Cache answers the retry with a hit. There is no recorded reply to the first request."
+expect = "graph"
+kind = "sequence"
+
+[[prompt]]
+id = "graph-lab-overlap"
+text = "Show these lab bookings on a date axis and make the overlap clear. UTC, counting all days, with the end date excluded: Optics runs 2027-05-03 to 2027-05-06; Calibration runs 2027-05-05 to 2027-05-08. Sign-off is a milestone on 2027-05-09."
+expect = "graph"
+kind = "gantt"
+
+[[prompt]]
+id = "graph-travel-approval"
+text = "Draw the allowed moves for a travel request, not one request's history. Draft is the starting state. Submit moves Draft to Review. Approve moves Review to Booked; request changes moves Review back to Draft. Booked has no outgoing move."
+expect = "graph"
+kind = "state"
+
+[[prompt]]
+id = "graph-air-forecast"
+text = "Plot the temperature forecast and its reported low-to-high band. All readings are in °C and all times are UTC on 2027-01-15: 00:00:00 estimate 2, low 0, high 4; 01:00:00 no reading; 02:00:00 estimate 1, low -1, high 3. Don't connect across the missing hour. These are forecast ranges, not confidence intervals."
+expect = "graph"
+kind = "uncertainty"
+
+[[prompt]]
+id = "graph-service-panels"
+text = "Give each service its own panel on the same vertical scale. The probes measured the same latency in ms under the same conditions at slots A, B and C. Search: 8, 9, 12. Billing: 6, missing, 15. Show the missing probe and don't rank incomplete data."
+expect = "graph"
+kind = "small_multiples"
+
+[[prompt]]
+id = "graph-packing-samples"
+text = "Show the shape and spread of these packing-time distributions side by side, not just the averages. Times are in seconds. Bench A: 4, 4, 5, 5, 6, 6, 7, 7. Bench B: 1, 2, 3, 5, 6, 9, 12, 14. These are eight observations per bench, not evidence of significance."
+expect = "graph"
+kind = "violin"
+
+[[prompt]]
+id = "graph-pump-flow"
+text = "Draw a flow diagram with widths proportional to the logged amounts. The stages are Source, Treatment, and Destination. Reservoir sends 80 L to Filter and 20 L to Bypass. Filter sends 75 L to Tank. Bypass sends 20 L to Drain. Flag the unmatched 5 L at Filter without guessing its destination."
+expect = "graph"
+kind = "sankey"
+
+[[prompt]]
+id = "none-lone-pressure"
+text = "The current pressure reading is 104 kPa. What is the current reading? There are no previous samples."
+expect = "none"

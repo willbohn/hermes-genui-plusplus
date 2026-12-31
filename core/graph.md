@@ -32,7 +32,9 @@ Pass this request to `show_blocks` using its existing array of open objects:
 
 Use one graph on a fresh board without other options. This is a request to publish the whole board,
 not a block to nest or mix with other types. Text-only calls return the equivalent directly without saving.
-The request isn't advertised in the model menu. The tool draws `dependency`, `sequence`, `state`, `small_multiples`, `violin`, `uncertainty`, `gantt` and `sankey`.
+The default menu names `dependency`, `sequence`, `state`, `small_multiples`, `violin`, `uncertainty`,
+`gantt` and `sankey`. Look up a kind with `block_guide`, for example `{"blocks":["dependency"]}`.
+The opt-in `HERMES_GENUI_GUIDE=full` mode includes the same examples in `show_blocks` without a lookup tool.
 
 Both renderers show one row per prerequisite or leaf. Follow each arrow to a dependent, then find its
 row by ID. Multiple arrows to `ship` mean multiple requirements, not multiple releases. **Full graph data**
