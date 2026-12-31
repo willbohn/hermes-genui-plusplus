@@ -5,6 +5,10 @@ refer to [upstream Hermes GenUI](https://github.com/sagarmainkar/hermes-genui).
 
 ## Unreleased
 
+## 0.6.0-rc.1 — first Hermes GenUI++ test candidate
+
+For isolated testing only. Keep your working installation until you have verified the switch and rollback.
+
 ### Added
 
 - [Portable report (.zip)](core/portable.md) in Desktop and the Webapp. Download the current board's
