@@ -1,6 +1,7 @@
 """The plugin's name, version and homepage come from plugin.yaml alone, and the manifest says what register() does."""
 
 import importlib
+import json
 import re
 
 from conftest import ROOT, load_plugin_package
@@ -35,9 +36,10 @@ def test_read_fields_takes_top_level_lines_only():
 
 def test_name_version_and_homepage_come_from_plugin_yaml():
     assert manifest.NAME == top_level("name") == "hermes-genui"
-    assert manifest.VERSION == top_level("version").strip('"') == "0.5.0"
+    dashboard = json.loads((ROOT / "dashboard/manifest.json").read_bytes())
+    assert manifest.VERSION == top_level("version").strip('"') == dashboard["version"] == "0.6.0-rc.1"
     assert manifest.HOMEPAGE == top_level("homepage") == "https://github.com/willbohn/hermes-genui-plusplus"
-    assert manifest.USER_AGENT == "hermes-genui/0.5.0 (+https://github.com/willbohn/hermes-genui-plusplus)"
+    assert manifest.USER_AGENT == "hermes-genui/0.6.0-rc.1 (+https://github.com/willbohn/hermes-genui-plusplus)"
 
 
 def test_the_toolset_follows_the_name():
